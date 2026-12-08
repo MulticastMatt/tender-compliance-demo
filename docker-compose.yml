@@ -1,0 +1,20 @@
+# Local development: Postgres with pgvector, plus the Python API.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: tcd
+      POSTGRES_PASSWORD: tcd
+      POSTGRES_DB: tcd
+    ports: ["5432:5432"]
+    volumes: ["./backend/app/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro"]
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://tcd:tcd@db:5432/tcd
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      AWS_REGION: ${AWS_REGION:-us-west-2}
+      STORAGE_DIR: /data
+    volumes: ["./data:/data", "~/.aws:/root/.aws:ro"]
+    ports: ["8000:8000"]
+    depends_on: [db]

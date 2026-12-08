@@ -1,0 +1,213 @@
+"use client";
+
+import { useState } from "react";
+
+// Local dev: NEXT_PUBLIC_API_URL=http://localhost:8000. In AWS the load balancer serves the
+// API at /api on the same origin, so the default needs no configuration.
+const API = process.env.NEXT_PUBLIC_API_URL ?? "/api";
+
+type Status = "compliant" | "partial" | "non_compliant" | "unresolved";
+
+type Verdict = {
+  id: number;
+  status: Status;
+  offered_value: string | null;
+  rationale: string;
+  clause_ref: string | null;
+  requirement: string;
+  required_value: string | null;
+  offer_file: string;
+  offer_revision: string;
+  cited_page: number | null;
+  cited_text: string | null;
+  corrected_status: Status | null;
+};
+
+type Doc = { id: number; role: string; doc_number: string; revision: string; filename: string; current: boolean };
+type Ref = { cited: string; kind: string; resolved: boolean; citations: number; cited_from: string };
+
+const LABEL: Record<Status, string> = {
+  compliant: "Compliant",
+  partial: "Partial",
+  non_compliant: "Non-compliant",
+  unresolved: "Unresolved",
+};
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, init);
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json() as Promise<T>;
+}
+
+export default function Home() {
+  const [tenderId, setTenderId] = useState<number | null>(null);
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [verdicts, setVerdicts] = useState<Verdict[]>([]);
+  const [refs, setRefs] = useState<Ref[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guard(label: string, fn: () => Promise<void>) {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function refreshDocs(id: number) {
+    setDocs(await api<Doc[]>(`/tenders/${id}/documents`));
+    setRefs(await api<Ref[]>(`/tenders/${id}/references`));
+  }
+
+  const createTender = (form: FormData) =>
+    guard("Creating tender", async () => {
+      const t = await api<{ id: number }>("/tenders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: form.get("name") }),
+      });
+      setTenderId(t.id);
+      setVerdicts([]);
+      await refreshDocs(t.id);
+    });
+
+  const upload = (form: FormData) =>
+    guard("Parsing and indexing", async () => {
+      if (!tenderId) return;
+      await api(`/tenders/${tenderId}/documents`, { method: "POST", body: form });
+      await refreshDocs(tenderId);
+    });
+
+  const runCheck = () =>
+    guard("Checking compliance", async () => {
+      if (!tenderId) return;
+      const { run_id } = await api<{ run_id: number }>(`/tenders/${tenderId}/runs`, { method: "POST" });
+      setVerdicts(await api<Verdict[]>(`/runs/${run_id}/verdicts`));
+      await refreshDocs(tenderId);
+    });
+
+  const correct = (v: Verdict, status: Status) =>
+    guard("Saving correction", async () => {
+      await api(`/verdicts/${v.id}/corrections`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ corrected_status: status }),
+      });
+      setVerdicts((all) => all.map((x) => (x.id === v.id ? { ...x, corrected_status: status } : x)));
+    });
+
+  const missing = refs.filter((r) => !r.resolved && r.kind === "document");
+
+  return (
+    <main>
+      <h1>Tender compliance check</h1>
+      <p className="muted">
+        Upload a client specification and a supplier offer. Each requirement is checked against the current
+        revision of the offer, and every judgment cites the page it came from.
+      </p>
+
+      <div className="card row">
+        <form action={createTender} className="row">
+          <input name="name" placeholder="Tender name" required />
+          <button className="primary">New tender</button>
+        </form>
+        {tenderId && <span className="muted">Tender #{tenderId}</span>}
+      </div>
+
+      {tenderId && (
+        <>
+          <h2>Documents</h2>
+          <form action={upload} className="card row">
+            <input type="file" name="file" accept="application/pdf" required />
+            <select name="role" defaultValue="spec">
+              <option value="spec">Specification</option>
+              <option value="offer">Offer</option>
+              <option value="reference">Reference</option>
+            </select>
+            <input name="doc_number" placeholder="Doc number, e.g. PS-100" required />
+            <input name="revision" placeholder="Revision" defaultValue="0" size={6} />
+            <button>Upload</button>
+          </form>
+          {docs.length > 0 && (
+            <table>
+              <thead>
+                <tr><th>Document</th><th>Revision</th><th>Role</th><th>File</th></tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.doc_number}</td>
+                    <td>{d.revision} {d.current ? "" : <span className="muted">(superseded)</span>}</td>
+                    <td>{d.role}</td>
+                    <td className="muted">{d.filename}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {missing.length > 0 && (
+            <p>
+              <strong>Missing references:</strong> {missing.map((r) => r.cited).join(", ")}. The package cites these
+              documents but does not include them, so requirements that depend on them stay unresolved.
+            </p>
+          )}
+
+          <h2>Compliance</h2>
+          <div className="row">
+            <button className="primary" onClick={runCheck} disabled={!!busy}>Run compliance check</button>
+            {busy && <span className="muted">{busy}...</span>}
+            {error && <span style={{ color: "#9b1c1c" }}>{error}</span>}
+          </div>
+
+          {verdicts.length > 0 && (
+            <table style={{ marginTop: 12 }}>
+              <thead>
+                <tr><th>Clause</th><th>Requirement</th><th>Verdict</th><th>Evidence</th><th>Review</th></tr>
+              </thead>
+              <tbody>
+                {verdicts.map((v) => {
+                  const shown = v.corrected_status ?? v.status;
+                  return (
+                    <tr key={v.id}>
+                      <td>{v.clause_ref}</td>
+                      <td>{v.requirement}</td>
+                      <td>
+                        <span className={`badge ${shown}`}>{LABEL[shown]}</span>
+                        {v.corrected_status && <div className="muted">corrected by reviewer</div>}
+                        <div className="muted">{v.rationale}</div>
+                      </td>
+                      <td>
+                        {v.cited_text ? (
+                          <>
+                            <div className="muted">
+                              {v.offer_file} rev {v.offer_revision}, page {v.cited_page}
+                            </div>
+                            <blockquote>{v.cited_text}</blockquote>
+                          </>
+                        ) : (
+                          <span className="muted">No citation</span>
+                        )}
+                      </td>
+                      <td>
+                        <select value={shown} onChange={(e) => correct(v, e.target.value as Status)}>
+                          {(Object.keys(LABEL) as Status[]).map((s) => (
+                            <option key={s} value={s}>{LABEL[s]}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

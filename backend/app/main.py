@@ -1,0 +1,160 @@
+"""HTTP API for the review app."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from . import graph
+from .config import settings
+from .db import connect
+from .models import Status
+from .pipeline import ingest_document, run_compliance
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.init_schema:
+        import psycopg
+
+        with psycopg.connect(settings.database_url, autocommit=True) as conn:
+            conn.execute((Path(__file__).parent / "schema.sql").read_text())
+    yield
+
+
+app = FastAPI(title="Tender compliance demo", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Routes are served at / (local dev) and at /api (behind the load balancer in AWS,
+# which sends /api/* to this service and everything else to the web app).
+api = APIRouter()
+
+
+class NewTender(BaseModel):
+    name: str
+
+
+class Correction(BaseModel):
+    corrected_status: Status
+    note: str | None = None
+
+
+@api.get("/health")
+def health():
+    return {"ok": True}
+
+
+@api.post("/tenders")
+def create_tender(body: NewTender):
+    with connect() as conn:
+        return conn.execute(
+            "INSERT INTO tenders (name) VALUES (%s) RETURNING id, name", (body.name,)
+        ).fetchone()
+
+
+@api.get("/tenders/{tender_id}/documents")
+def list_documents(tender_id: int):
+    with connect() as conn:
+        current = set(graph.current_document_ids(conn, tender_id))
+        rows = conn.execute(
+            "SELECT id, role, doc_number, revision, filename, page_count FROM documents "
+            "WHERE tender_id=%s ORDER BY doc_number, revision",
+            (tender_id,),
+        ).fetchall()
+        return [dict(r, current=r["id"] in current) for r in rows]
+
+
+@api.post("/tenders/{tender_id}/documents")
+async def upload_document(
+    tender_id: int,
+    file: UploadFile = File(...),
+    role: str = Form(...),
+    doc_number: str = Form(...),
+    revision: str = Form("0"),
+):
+    if role not in ("spec", "offer", "reference"):
+        raise HTTPException(400, "role must be spec, offer or reference")
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(400, "Only PDF files are supported in this demo")
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+        tmp.write(await file.read())
+        path = tmp.name
+    try:
+        with connect() as conn:
+            return ingest_document(
+                conn, tender_id, role, doc_number, revision, os.path.basename(file.filename), path
+            )
+    finally:
+        os.unlink(path)
+
+
+@api.post("/tenders/{tender_id}/runs")
+def start_run(tender_id: int):
+    with connect() as conn:
+        return {"run_id": run_compliance(conn, tender_id)}
+
+
+@api.get("/runs/{run_id}/verdicts")
+def get_verdicts(run_id: int):
+    with connect() as conn:
+        return conn.execute(
+            "SELECT v.id, v.status, v.offered_value, v.rationale, r.clause_ref, "
+            "r.text AS requirement, r.required_value, od.filename AS offer_file, "
+            "od.revision AS offer_revision, c.page AS cited_page, c.bbox AS cited_bbox, "
+            "c.text AS cited_text, "
+            "(SELECT corrected_status FROM corrections k WHERE k.verdict_id=v.id "
+            " ORDER BY k.id DESC LIMIT 1) AS corrected_status "
+            "FROM verdicts v JOIN requirements r ON r.id=v.requirement_id "
+            "JOIN documents od ON od.id=v.offer_document_id "
+            "LEFT JOIN chunks c ON c.id=v.citation_chunk_id "
+            "WHERE v.run_id=%s ORDER BY r.id",
+            (run_id,),
+        ).fetchall()
+
+
+@api.get("/tenders/{tender_id}/references")
+def get_reference_register(tender_id: int):
+    with connect() as conn:
+        return graph.reference_register(conn, tender_id)
+
+
+@api.post("/verdicts/{verdict_id}/corrections")
+def correct(verdict_id: int, body: Correction):
+    with connect() as conn:
+        return conn.execute(
+            "INSERT INTO corrections (verdict_id, corrected_status, note) VALUES (%s,%s,%s) RETURNING id",
+            (verdict_id, body.corrected_status, body.note),
+        ).fetchone()
+
+
+@api.get("/tenders/{tender_id}/eval-cases")
+def export_eval_cases(tender_id: int):
+    """Every human correction becomes a regression case (JSON Lines)."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT ON (v.requirement_id, v.offer_document_id) r.clause_ref, "
+            "r.text AS requirement, r.required_value, od.doc_number AS offer, "
+            "k.corrected_status AS expected_status, k.note "
+            "FROM corrections k JOIN verdicts v ON v.id=k.verdict_id "
+            "JOIN requirements r ON r.id=v.requirement_id "
+            "JOIN documents od ON od.id=v.offer_document_id "
+            "WHERE r.tender_id=%s ORDER BY v.requirement_id, v.offer_document_id, k.id DESC",
+            (tender_id,),
+        ).fetchall()
+    return "\n".join(json.dumps(r, default=str) for r in rows)
+
+
+app.include_router(api)
+app.include_router(api, prefix="/api")

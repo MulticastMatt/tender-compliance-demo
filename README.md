@@ -1,0 +1,123 @@
+# Tender compliance demo
+
+A small, end-to-end system that checks a supplier's offer against a client specification, the way industrial bid teams do. It uses an AI pipeline on AWS. Every judgment cites the page it came from, superseded revisions are ignored, and missing referenced documents are flagged instead of guessed.
+
+It is deliberately one thin slice, so every layer is visible: parsing, hybrid retrieval, a document graph, two narrow agents, human review and evals.
+
+## How it works
+
+```
+ PDF upload ──► Parse ──────────► Chunks with page + bbox ──► Postgres
+ (spec/offer)   pdfplumber,        one block per clause         ├─ pgvector   (meaning)
+                Textract for                                    ├─ tsvector   (exact terms)
+                scanned pages                                   └─ edges      (the graph)
+                                                                   SUPERSEDES: rev B ─► rev A
+                                                                   REFERENCES: clause ─► DS-22 (missing?)
+
+ Run check ──► Requirement extractor ──► "requirement spine" (typed: clause, value, unit)
+           └─► for each requirement × current offer:
+                 hybrid search (keyword + vector, fused with RRF), current revisions only
+                 ──► Compliance checker (Claude) ──► compliant | partial | non_compliant | unresolved
+                                                     + offered value + cited passage
+                 code enforces: no citation ⇒ unresolved
+
+ Review UI ──► reviewer corrects a verdict ──► corrections table ──► exported as eval cases
+```
+
+**Design rule:** the model reads and locates, code computes, humans decide.
+
+- **Citations are the unit of output.** Chunks keep page number and bounding box. A verdict without a valid citation is downgraded to `unresolved` by code, not by trusting the model.
+- **Why hybrid retrieval.** Embeddings blur identifiers ("Class 150" vs "Class 300", "P-101" vs "P-110"). Keyword search catches them. Reciprocal rank fusion merges both lists.
+- **Why a graph.** Similarity can't tell revision A from revision B, or notice that a clause says "per datasheet DS-22" when DS-22 isn't in the package. `SUPERSEDES` edges make retrieval default to current revisions. `REFERENCES` edges with no target are "ghost specs", shown in a reference register and passed to the checker so it abstains.
+- **The graph lives in Postgres** as an `edges` table. One database to run. Moving to Neo4j or Neptune later only changes `app/graph.py`.
+- **Structured output everywhere.** Claude returns Pydantic-validated objects (`client.messages.parse`), never free text that code has to scrape.
+- **Learning without fine-tuning.** Reviewer corrections are stored as data and exported as regression cases (`GET /tenders/{id}/eval-cases`).
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `backend/app/parsing.py` | Page reading, line grouping into clause blocks, Textract fallback for scans |
+| `backend/app/graph.py` | Revisions, supersession, cross-references, reference register |
+| `backend/app/retrieval.py` | Hybrid search with reciprocal rank fusion |
+| `backend/app/agents.py` | Requirement extractor and compliance checker (prompts live here) |
+| `backend/app/llm.py` | Claude on Amazon Bedrock with schema-validated output and refusal fallback |
+| `backend/app/pipeline.py` | Ingestion and compliance runs |
+| `backend/app/main.py` | FastAPI endpoints |
+| `backend/app/schema.sql` | Tables, vector and full-text indexes, graph edges |
+| `web/` | Next.js review app: upload, run, see cited verdicts, correct them |
+| `infra/` | AWS CDK: ALB, two Fargate services, RDS Postgres, S3, IAM for Bedrock and Textract |
+| `evals/` | Synthetic sample tender, golden answers, scoring script |
+
+## Run it locally (no AWS needed)
+
+`LLM_PROVIDER=fake` swaps Claude and Titan for simple deterministic stand-ins so you can run everything offline.
+
+```bash
+# 1. Database + API
+docker compose up -d --build            # Postgres with pgvector on 5432, API on 8000
+
+# 2. Sample tender (synthetic PDFs)
+pip install reportlab httpx
+python evals/make_sample_docs.py
+
+# 3. Score it
+python evals/run_evals.py
+
+# 4. Review app
+cd web && npm install && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev   # http://localhost:3000
+```
+
+Offline baseline on the sample tender: 4 of 6 correct (67%), every judged verdict cited, current revision used, DS-22 flagged as missing. The fake checker cannot read "built to API 610" as compliance. That gap is exactly what the real model is for.
+
+## Run it with Claude on Bedrock
+
+1. In the AWS console, open **Amazon Bedrock → Model access** in your region and enable Anthropic Claude Opus 5.5 (and Opus 4.8 as the refusal fallback) and Amazon Titan Text Embeddings V2.
+2. Configure AWS credentials locally (`aws configure` or SSO).
+3. Restart the API with the real provider and re-run the eval:
+
+```bash
+LLM_PROVIDER=bedrock AWS_REGION=us-west-2 docker compose up -d --build api
+python evals/run_evals.py
+```
+
+Models are set by `CLAUDE_MODEL` (default `anthropic.claude-opus-5-5`), `CLAUDE_FALLBACK_MODEL` and `EMBEDDING_MODEL`. Changing the embedding model after ingestion means re-ingesting, because vectors from different models are not comparable.
+
+## Deploy to AWS
+
+```bash
+cd infra
+npm install
+npx cdk bootstrap        # once per account and region
+npx cdk deploy           # prints the URL of the app
+npx cdk destroy          # tear it all down when you're done
+```
+
+The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task per service. Running all day, it should cost a few dollars a day plus Bedrock tokens. Destroy it between sessions. The demo has **no authentication**: don't upload real customer documents to it.
+
+## Tests and evals
+
+```bash
+cd backend && pip install -e '.[dev]'
+pytest -q        # unit tests; the end-to-end test also runs when Postgres is reachable
+```
+
+`evals/run_evals.py` reports:
+
+| Metric | Why it matters |
+| --- | --- |
+| Accuracy against golden answers | The headline, but not enough on its own |
+| Unresolved rate | A system that guesses instead of abstaining looks accurate until it isn't |
+| Citation coverage and accuracy | Every judgment must be checkable by an engineer |
+| Used current revision | Clause 2.2 changes from Class 150 to Class 300 in rev B |
+
+CI (`.github/workflows/ci.yml`) runs lint, the full test suite against pgvector, the web build and the CDK type check on every push.
+
+## What to build next
+
+- Highlight the cited bounding box on a rendered page image in the review UI.
+- Feed reviewer corrections back as few-shot examples and alias mappings, not only as eval cases.
+- Run compliance checks as background jobs on a queue (SQS) instead of inside the request.
+- Per-tenant isolation, authentication (Cognito) and an audit log of every reviewer action.
+- An LLM-as-judge eval on rationale quality, and a larger golden set per industry.
+- Bill-of-materials extraction from drawings with a vision model.

@@ -1,0 +1,33 @@
+[project]
+name = "tender-compliance-demo"
+version = "0.1.0"
+description = "Spec compliance checking with hybrid retrieval and a document graph"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.9",
+  "pydantic>=2.7",
+  "psycopg[binary]>=3.2",
+  "pgvector>=0.3",
+  "pdfplumber>=0.11",
+  "boto3>=1.35",
+  "anthropic[bedrock]>=0.70",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27", "reportlab>=4.2"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# FastAPI declares form fields and files as argument defaults by design.
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
