@@ -96,6 +96,10 @@ npx cdk destroy          # tear it all down when you're done
 
 The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task per service. Running all day, it should cost a few dollars a day plus Bedrock tokens. Destroy it between sessions. The demo has **no authentication**: don't upload real customer documents to it.
 
+## Demo
+
+`scripts/demo.sh` starts the API (Claude on Bedrock) and the UI together and opens the browser. `LLM_PROVIDER=fake scripts/demo.sh` runs offline.
+
 ## Tests and evals
 
 ```bash
