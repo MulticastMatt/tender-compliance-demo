@@ -28,11 +28,15 @@ def _get_client():
         if settings.claude_endpoint == "runtime":
             from anthropic import AnthropicBedrock
 
-            _client = AnthropicBedrock(aws_region=settings.aws_region)
+            _client = AnthropicBedrock(
+                aws_region=settings.aws_region, timeout=settings.llm_timeout, max_retries=2
+            )
         else:
             from anthropic import AnthropicBedrockMantle
 
-            _client = AnthropicBedrockMantle(aws_region=settings.aws_region)
+            _client = AnthropicBedrockMantle(
+                aws_region=settings.aws_region, timeout=settings.llm_timeout, max_retries=2
+            )
     return _client
 
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 
 from . import graph
 from .agents import check_requirement, extract_requirements
@@ -12,6 +14,8 @@ from .config import settings
 from .embeddings import embed
 from .parsing import parse_pdf
 from .retrieval import hybrid_search
+
+log = logging.getLogger("uvicorn.error")
 
 
 def store_file(tender_id: int, filename: str, local_path: str) -> str:
@@ -102,16 +106,24 @@ def run_compliance(conn, tender_id: int) -> int:
     reqs = conn.execute(
         "SELECT * FROM requirements WHERE document_id = ANY(%s) ORDER BY id", (specs,)
     ).fetchall()
+    # Retrieval needs the database, so it runs first and in order; the model calls then run in
+    # parallel (Bedrock latency dominates), and results are written back in order.
+    jobs = []
     for offer_id in offers:
         for req in reqs:
             query = " ".join(filter(None, [req["parameter"], req["required_value"], req["text"]]))
             evidence = hybrid_search(conn, query, [offer_id], limit=5)
             ghosts = graph.unresolved_references_for_chunk(conn, req["chunk_id"])
-            j = check_requirement(req, evidence, ghosts)
-            conn.execute(
-                "INSERT INTO verdicts (run_id, requirement_id, offer_document_id, status, "
-                "offered_value, rationale, citation_chunk_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                (run_id, req["id"], offer_id, j.status, j.offered_value, j.rationale, j.evidence_id),
-            )
+            jobs.append((offer_id, req, evidence, ghosts))
+    log.info("run %s: checking %d requirement(s)", run_id, len(jobs))
+    with ThreadPoolExecutor(max_workers=settings.llm_concurrency) as pool:
+        judgments = list(pool.map(lambda job: check_requirement(job[1], job[2], job[3]), jobs))
+    for (offer_id, req, _, _), j in zip(jobs, judgments, strict=True):
+        conn.execute(
+            "INSERT INTO verdicts (run_id, requirement_id, offer_document_id, status, "
+            "offered_value, rationale, citation_chunk_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (run_id, req["id"], offer_id, j.status, j.offered_value, j.rationale, j.evidence_id),
+        )
+    log.info("run %s: done", run_id)
     conn.execute("UPDATE runs SET finished_at=now() WHERE id=%s", (run_id,))
     return run_id

@@ -13,11 +13,15 @@ pipeline runs offline (useful for tests, CI, and demos without AWS credentials).
 
 from __future__ import annotations
 
+import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from .config import settings
 from .models import ComplianceJudgment, ExtractedRequirement, RequirementList
 from .units import unit_facts
+
+log = logging.getLogger("uvicorn.error")
 
 EXTRACT_SYSTEM = """You extract requirements from industrial specifications.
 Return only requirements that a supplier's offer could comply with or not: statements using
@@ -44,21 +48,22 @@ _REQ_WORDS = re.compile(r"\b(shall|must|required|minimum|maximum|not exceed|at l
 
 
 def extract_requirements(blocks: list[dict]) -> list[tuple[dict, ExtractedRequirement]]:
-    """blocks: chunk rows from one spec. Returns (chunk_row, requirement) pairs."""
-    out: list[tuple[dict, ExtractedRequirement]] = []
-    for block in blocks:
-        if not _REQ_WORDS.search(block["text"]):
-            continue
-        if settings.llm_provider == "fake":
-            reqs = _fake_extract(block)
-        else:
-            from .llm import structured
+    """blocks: chunk rows from one spec. Returns (chunk_row, requirement) pairs, in block order."""
+    candidates = [b for b in blocks if _REQ_WORDS.search(b["text"])]
 
-            user = f"Clause {block.get('clause_ref') or '(none)'}:\n\n{block['text']}"
-            parsed, _ = structured(EXTRACT_SYSTEM, user, RequirementList, max_tokens=4000)
-            reqs = parsed.requirements
-        out.extend((block, r) for r in reqs)
-    return out
+    def one(block: dict) -> list[ExtractedRequirement]:
+        if settings.llm_provider == "fake":
+            return _fake_extract(block)
+        from .llm import structured
+
+        user = f"Clause {block.get('clause_ref') or '(none)'}:\n\n{block['text']}"
+        parsed, _ = structured(EXTRACT_SYSTEM, user, RequirementList, max_tokens=4000)
+        log.info("extracted clause %s: %d requirement(s)", block.get("clause_ref"), len(parsed.requirements))
+        return parsed.requirements
+
+    with ThreadPoolExecutor(max_workers=settings.llm_concurrency) as pool:
+        results = list(pool.map(one, candidates))
+    return [(block, r) for block, reqs in zip(candidates, results, strict=True) for r in reqs]
 
 
 def _fake_extract(block: dict) -> list[ExtractedRequirement]:
@@ -114,6 +119,7 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
             f"{requirement['text']}\n{note}\n\nEvidence from the offer:\n{passages}"
         )
         judgment, _ = structured(CHECK_SYSTEM, user, ComplianceJudgment, max_tokens=4000)
+        log.info("checked clause %s: %s", requirement.get("clause_ref"), judgment.status)
     # Code, not the model, enforces the citation rule.
     valid_ids = {e["id"] for e in evidence}
     if judgment.status != "unresolved" and judgment.evidence_id not in valid_ids:

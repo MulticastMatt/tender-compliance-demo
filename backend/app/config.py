@@ -40,6 +40,8 @@ class Settings:
     # Use Amazon Textract instead of pdfplumber for scanned pages.
     # Apply schema.sql at startup (idempotent). On in AWS, where nothing else creates the tables.
     init_schema: bool = os.getenv("INIT_SCHEMA", "false").lower() == "true"
+    llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "90"))
+    llm_concurrency: int = int(os.getenv("LLM_CONCURRENCY", "4"))
     use_textract: bool = os.getenv("USE_TEXTRACT", "false").lower() == "true"
 
 
