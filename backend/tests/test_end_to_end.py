@@ -27,7 +27,7 @@ def _db_available() -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not (_db_available() and os.path.exists(os.path.join(SAMPLES, "OF-7_rev0.pdf"))),
+    not (_db_available() and os.path.exists(os.path.join(SAMPLES, "OF-12_rev1.pdf"))),
     reason="needs Postgres with pgvector and generated sample PDFs",
 )
 
@@ -76,3 +76,32 @@ def test_sample_tender_end_to_end(tmp_path, monkeypatch):
     golden = [json.loads(x) for x in open(os.path.join(ROOT, "evals", "golden", "sample.jsonl"))]
     scores = evals.score(result["verdicts"], golden)
     assert scores["used_current_revision"]
+
+
+def test_hard_package_reads_current_revisions(tmp_path, monkeypatch):
+    """The hard package revises both the spec and the offer. Whatever the model concludes,
+    the graph must hand it spec rev B and offer rev 1."""
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    evals = _load_eval_module()
+    with TestClient(app) as client:
+        result = evals.run(client, "hard")
+    by_clause = evals.roll_up(result["verdicts"])
+    assert all("16 weeks" in v["requirement"] for v in by_clause["3.1"])
+    assert {str(v["offer_revision"]) for v in result["verdicts"]} == {"1"}
+    assert evals.score(result["verdicts"], evals.load_golden("hard"))["used_current_revision"]
+
+
+def test_clause_roll_up_takes_most_severe():
+    evals = _load_eval_module()
+    verdicts = [
+        {"clause_ref": "2.5", "status": "compliant", "requirement": "IE3"},
+        {"clause_ref": "2.5", "status": "non_compliant", "requirement": "400 V 50 Hz"},
+        {"clause_ref": "2.5", "status": "unresolved", "requirement": "IP55"},
+    ]
+    assert evals.roll_up(verdicts)["2.5"][0]["status"] == "non_compliant"
+    golden = [{"clause_ref": "2.5", "expected": ["non_compliant", "partial"]}]
+    assert evals.score(verdicts, golden)["accuracy"] == 1.0

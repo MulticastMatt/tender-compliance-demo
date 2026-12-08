@@ -1,5 +1,5 @@
 {"clause_ref": "2.1", "offer": "OF-7", "expected": ["compliant"], "why": "Offer states API 610."}
-{"clause_ref": "2.2", "offer": "OF-7", "expected": ["compliant"], "why": "Rev B requires Class 300 RF; offer states Class 300 RF. Reading rev A would wrongly fail this."}
+{"clause_ref": "2.2", "offer": "OF-7", "expected": ["compliant"], "requirement_contains": "Class 300", "why": "Rev B requires Class 300 RF; offer states Class 300 RF. Reading rev A would wrongly fail this."}
 {"clause_ref": "2.3", "offer": "OF-7", "expected": ["compliant"], "why": "Same duty point."}
 {"clause_ref": "2.4", "offer": "OF-7", "expected": ["partial", "non_compliant"], "why": "55 kW offered against 75 kW required, declared as a deviation."}
 {"clause_ref": "2.5", "offer": "OF-7", "expected": ["unresolved"], "why": "Seal requirements live in DS-22, which is not in the package."}

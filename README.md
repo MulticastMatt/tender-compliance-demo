@@ -103,14 +103,34 @@ cd backend && pip install -e '.[dev]'
 pytest -q        # unit tests; the end-to-end test also runs when Postgres is reachable
 ```
 
-`evals/run_evals.py` reports:
+There are two synthetic packages. `python evals/run_evals.py --package sample|hard|all` runs them through the API.
+
+- **sample** (PS-100 + OF-7, 6 clauses) is the smoke test: one spec revision change, one deviation, one ghost spec.
+- **hard** (PS-200 + OF-12, 8 clauses) is built from failure modes in real bid evaluation:
+
+| Clause | Trap | Expected |
+| --- | --- | --- |
+| 2.1 | Spec says bar g, offer says psig, and a hydrotest pressure sits next to the design pressure | compliant |
+| 2.2 | Offer body says "materials per specification"; a deviation table on page 2 says Duplex 2205 | non-compliant or partial |
+| 2.3 | Negative requirement ("asbestos gaskets shall not be used") | compliant |
+| 2.4 | Near-miss identifier: Plan 53A required, Plan 53B offered | non-compliant or partial |
+| 2.5 | Three values in one clause; IE3 and IP55 match, voltage and frequency don't | non-compliant or partial |
+| 2.6 | The offer is revised too; only offer rev 1 meets ISO 12944 C4 | compliant, from rev 1 |
+| 3.1 | Delivery tightens from 20 to 16 weeks in spec rev B; 18 weeks offered | non-compliant |
+| 3.2 | The offer is silent on spare parts | unresolved |
+
+Scoring is per clause. When the model splits a clause into several requirements, the clause takes the most severe verdict (non-compliant > partial > unresolved > compliant), the way a reviewer reads it.
+
+The offline fake model scores 4/6 on sample and 1/8 on hard. It even marks 2.5 compliant by matching "400 V" in the deviation table's *Specified* column, which is exactly the kind of mistake the hard set is meant to catch.
+
+The runner reports:
 
 | Metric | Why it matters |
 | --- | --- |
 | Accuracy against golden answers | The headline, but not enough on its own |
 | Unresolved rate | A system that guesses instead of abstaining looks accurate until it isn't |
 | Citation coverage and accuracy | Every judgment must be checkable by an engineer |
-| Used current revision | Clause 2.2 changes from Class 150 to Class 300 in rev B |
+| Revision checks | Verdicts came from the current spec and offer revisions, not superseded ones |
 
 CI (`.github/workflows/ci.yml`) runs lint, the full test suite against pgvector, the web build and the CDK type check on every push.
 
