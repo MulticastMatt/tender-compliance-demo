@@ -8,3 +8,4 @@ cdk.out/
 data/
 *.egg-info/
 .pytest_cache/
+*.tsbuildinfo
