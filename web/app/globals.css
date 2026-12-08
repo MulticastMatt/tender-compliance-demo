@@ -113,8 +113,20 @@ button.link {
 }
 button.link:hover { background: none; text-decoration: underline; }
 .page-view { background: var(--surface-2); }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pages figure { margin: 0; }
+.pages figcaption { color: var(--text-dim); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+.tag {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; padding: 2px 8px;
+  border-radius: 999px; background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent-border);
+}
 .page-view img {
-  display: block; max-width: 760px; width: 100%; margin-top: 10px; border-radius: 10px;
+  display: block; width: 100%; margin-top: 10px; border-radius: 10px;
   border: 1px solid var(--border-bright); background: #fff;
 }
+.no-page {
+  margin-top: 10px; padding: 40px 20px; text-align: center; border-radius: 10px; color: #c4b5fd;
+  border: 1px dashed var(--purple-border); background: var(--purple-dim);
+}
+@media (max-width: 900px) { .pages { grid-template-columns: 1fr; } }
 .error { color: var(--error); }

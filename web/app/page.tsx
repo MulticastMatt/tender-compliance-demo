@@ -21,6 +21,10 @@ type Verdict = {
   cited_page: number | null;
   cited_text: string | null;
   cited_chunk_id: number | null;
+  spec_chunk_id: number;
+  spec_page: number;
+  spec_file: string;
+  spec_revision: string;
   corrected_status: Status | null;
 };
 
@@ -201,18 +205,13 @@ export default function Home() {
                               {v.offer_file} rev {v.offer_revision}, page {v.cited_page}
                             </div>
                             <blockquote>{v.cited_text}</blockquote>
-                            {v.cited_chunk_id && (
-                              <button
-                                className="link"
-                                onClick={() => setOpenPage(openPage === v.id ? null : v.id)}
-                              >
-                                {openPage === v.id ? "Hide page" : "Show on page"}
-                              </button>
-                            )}
                           </>
                         ) : (
-                          <span className="muted">No citation</span>
+                          <div className="muted">No citation</div>
                         )}
+                        <button className="link" onClick={() => setOpenPage(openPage === v.id ? null : v.id)}>
+                          {openPage === v.id ? "Hide pages" : "Show pages"}
+                        </button>
                       </td>
                       <td>
                         <select value={shown} onChange={(e) => correct(v, e.target.value as Status)}>
@@ -222,18 +221,39 @@ export default function Home() {
                         </select>
                       </td>
                     </tr>
-                    {openPage === v.id && v.cited_chunk_id && (
+                    {openPage === v.id && (
                       <tr>
                         <td colSpan={5} className="page-view">
-                          <div className="muted">
-                            {v.offer_file} rev {v.offer_revision}, page {v.cited_page}. The highlighted
-                            box is the passage this verdict relies on.
+                          <div className="pages">
+                            <figure>
+                              <figcaption>
+                                <span className="tag">Requirement</span>
+                                {v.spec_file} rev {v.spec_revision}, page {v.spec_page}
+                              </figcaption>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={`${API}/chunks/${v.spec_chunk_id}/page.png`}
+                                alt={`Page ${v.spec_page} of ${v.spec_file} with clause ${v.clause_ref} highlighted`}
+                              />
+                            </figure>
+                            <figure>
+                              <figcaption>
+                                <span className="tag">Evidence</span>
+                                {v.cited_chunk_id
+                                  ? `${v.offer_file} rev ${v.offer_revision}, page ${v.cited_page}`
+                                  : "No passage in the offer was cited"}
+                              </figcaption>
+                              {v.cited_chunk_id ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={`${API}/chunks/${v.cited_chunk_id}/page.png`}
+                                  alt={`Page ${v.cited_page} of ${v.offer_file} with the cited passage highlighted`}
+                                />
+                              ) : (
+                                <div className="no-page">Unresolved: a reviewer needs to ask the supplier.</div>
+                              )}
+                            </figure>
                           </div>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`${API}/chunks/${v.cited_chunk_id}/page.png`}
-                            alt={`Page ${v.cited_page} of ${v.offer_file} with the cited passage highlighted`}
-                          />
                         </td>
                       </tr>
                     )}

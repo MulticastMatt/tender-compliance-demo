@@ -124,11 +124,14 @@ def get_verdicts(run_id: int):
             "r.text AS requirement, r.required_value, od.filename AS offer_file, "
             "od.revision AS offer_revision, c.page AS cited_page, c.bbox AS cited_bbox, "
             "c.text AS cited_text, c.id AS cited_chunk_id, "
+            "r.chunk_id AS spec_chunk_id, sc.page AS spec_page, sd.filename AS spec_file, "
+            "sd.revision AS spec_revision, "
             "(SELECT corrected_status FROM corrections k WHERE k.verdict_id=v.id "
             " ORDER BY k.id DESC LIMIT 1) AS corrected_status "
             "FROM verdicts v JOIN requirements r ON r.id=v.requirement_id "
             "JOIN documents od ON od.id=v.offer_document_id "
             "LEFT JOIN chunks c ON c.id=v.citation_chunk_id "
+            "JOIN chunks sc ON sc.id=r.chunk_id JOIN documents sd ON sd.id=sc.document_id "
             "WHERE v.run_id=%s ORDER BY r.id",
             (run_id,),
         ).fetchall()
