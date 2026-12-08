@@ -7,12 +7,18 @@ Every block keeps its page number and bounding box. That is what makes citations
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Iterable
 
 import pdfplumber
 
 from .config import settings
 from .models import Block
+
+# pdfplumber renders pages with pdfium, which is not thread-safe: two pages drawn at once (the
+# spec and offer images load together) crash the process with a malloc error. FastAPI runs sync
+# endpoints on a thread pool, so every page render takes this lock.
+PDFIUM_LOCK = threading.Lock()
 
 CLAUSE_RE = re.compile(r"^\s*((?:\d+\.)+\d+|\d+\.)\s+\S")
 
@@ -81,7 +87,8 @@ def parse_pdf(path: str) -> tuple[list[Block], int]:
             page_blocks = group_lines(i, lines)
             if not page_blocks and settings.use_textract:
                 # Likely a scanned page: no text layer. Route it to OCR.
-                img = page.to_image(resolution=200).original
+                with PDFIUM_LOCK:
+                    img = page.to_image(resolution=200).original
                 page_blocks = _textract_image(i, img, page.width, page.height)
             blocks.extend(page_blocks)
         return blocks, len(pdf.pages)

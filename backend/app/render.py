@@ -11,6 +11,7 @@ from contextlib import contextmanager
 import pdfplumber
 
 from .config import settings
+from .parsing import PDFIUM_LOCK
 
 HIGHLIGHT_FILL = (227, 255, 48, 110)  # lime accent
 HIGHLIGHT_STROKE = (100, 55, 221)  # purple
@@ -37,16 +38,17 @@ def local_copy(storage_key: str):
 
 def render_highlight(pdf_path: str, page_number: int, bbox: dict[str, float], resolution: int = 110) -> bytes:
     """PNG of one page with `bbox` (PDF points, top-left origin) outlined and shaded."""
-    with pdfplumber.open(pdf_path) as pdf:
-        page = pdf.pages[page_number - 1]
-        box = (
-            max(bbox["x0"] - PAD, 0),
-            max(bbox["top"] - PAD, 0),
-            min(bbox["x1"] + PAD, float(page.width)),
-            min(bbox["bottom"] + PAD, float(page.height)),
-        )
-        image = page.to_image(resolution=resolution)
-        image.draw_rect(box, fill=HIGHLIGHT_FILL, stroke=HIGHLIGHT_STROKE, stroke_width=3)
-        buf = io.BytesIO()
-        image.save(buf, format="PNG")
-        return buf.getvalue()
+    with PDFIUM_LOCK:
+        with pdfplumber.open(pdf_path) as pdf:
+            page = pdf.pages[page_number - 1]
+            box = (
+                max(bbox["x0"] - PAD, 0),
+                max(bbox["top"] - PAD, 0),
+                min(bbox["x1"] + PAD, float(page.width)),
+                min(bbox["bottom"] + PAD, float(page.height)),
+            )
+            image = page.to_image(resolution=resolution)
+            image.draw_rect(box, fill=HIGHLIGHT_FILL, stroke=HIGHLIGHT_STROKE, stroke_width=3)
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            return buf.getvalue()
