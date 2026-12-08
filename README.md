@@ -72,8 +72,8 @@ Offline baseline on the sample tender: 4 of 6 correct (67%), every judged verdic
 
 ## Run it with Claude on Bedrock
 
-1. In the AWS console, open **Amazon Bedrock → Model access** in your region and enable Anthropic Claude Opus 5.5 (and Opus 4.8 as the refusal fallback) and Amazon Titan Text Embeddings V2.
-2. Configure AWS credentials locally (`aws configure` or SSO).
+1. Use an AWS account that can already call Bedrock. A brand-new account is blocked until AWS finishes verifying it. In the Bedrock console, make sure Claude Opus 5.5, Claude Opus 4.8 (refusal fallback) and Titan Text Embeddings V2 respond in the playground.
+2. Sign the CLI in: `aws login --region us-west-2` (Python reads these credentials through `boto3[crt]`, which is already a dependency).
 3. Restart the API with the real provider and re-run the eval:
 
 ```bash
@@ -81,7 +81,7 @@ LLM_PROVIDER=bedrock AWS_REGION=us-west-2 docker compose up -d --build api
 python evals/run_evals.py
 ```
 
-Models are set by `CLAUDE_MODEL` (default `anthropic.claude-opus-5-5`), `CLAUDE_FALLBACK_MODEL` and `EMBEDDING_MODEL`. Changing the embedding model after ingestion means re-ingesting, because vectors from different models are not comparable.
+Models are set by `CLAUDE_MODEL` (default `us.anthropic.claude-opus-5-5`, a US cross-region inference profile on the standard `bedrock-runtime` endpoint), `CLAUDE_FALLBACK_MODEL` and `EMBEDDING_MODEL`. On-demand calls with the bare `anthropic.claude-opus-5-5` ID are rejected on `bedrock-runtime`. That ID works on Bedrock's Messages (Mantle) endpoint where it is served, with `CLAUDE_ENDPOINT=mantle`. Changing the embedding model after ingestion means re-ingesting, because vectors from different models are not comparable.
 
 ## Deploy to AWS
 
