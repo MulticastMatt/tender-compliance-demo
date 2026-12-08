@@ -55,7 +55,7 @@ OFFER = [
 
 
 def write(path: str, title: str, lines: list[str]) -> None:
-    c = canvas.Canvas(path, pagesize=A4)
+    c = canvas.Canvas(path, pagesize=A4, invariant=1)  # byte-identical on every run
     _, height = A4
     y = height - 72
     c.setFont("Helvetica-Bold", 13)
@@ -156,7 +156,7 @@ SECOND_OFFER = [
 
 def write_pages(path: str, title: str, pages: list[list]) -> None:
     """Multi-page writer. A page item is a line of text (wrapped) or ("table", rows, col_widths)."""
-    c = canvas.Canvas(path, pagesize=A4)
+    c = canvas.Canvas(path, pagesize=A4, invariant=1)  # byte-identical on every run
     _, height = A4
     left, width = 72, A4[0] - 144
     for n, items in enumerate(pages, start=1):

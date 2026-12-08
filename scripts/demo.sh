@@ -14,7 +14,8 @@ if [[ "$LLM_PROVIDER" != fake ]] && ! aws sts get-caller-identity >/dev/null 2>&
   echo "AWS sign-in expired; running aws login --profile $AWS_PROFILE"
   aws login --profile "$AWS_PROFILE"
 fi
-python "$ROOT/evals/make_sample_docs.py" >/dev/null
+# Sample PDFs are committed; only generate them on a fresh checkout.
+[[ -f "$ROOT/evals/samples/OF-15_rev0.pdf" ]] || python "$ROOT/evals/make_sample_docs.py" >/dev/null
 
 (cd "$ROOT/backend" && uvicorn app.main:app --port 8000) &
 API=$!
