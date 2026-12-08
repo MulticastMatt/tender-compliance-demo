@@ -101,3 +101,12 @@ CREATE TABLE IF NOT EXISTS corrections (
     note              TEXT,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Model responses keyed by a hash of (model, effort, prompt, output schema). Identical inputs
+-- return the stored answer instead of calling Bedrock again. LLM_CACHE=false turns it off.
+CREATE TABLE IF NOT EXISTS llm_cache (
+    key         TEXT PRIMARY KEY,
+    model       TEXT NOT NULL,
+    output      JSONB NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

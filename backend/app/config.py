@@ -41,7 +41,10 @@ class Settings:
     # Apply schema.sql at startup (idempotent). On in AWS, where nothing else creates the tables.
     init_schema: bool = os.getenv("INIT_SCHEMA", "false").lower() == "true"
     llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "90"))
-    llm_concurrency: int = int(os.getenv("LLM_CONCURRENCY", "4"))
+    llm_concurrency: int = int(os.getenv("LLM_CONCURRENCY", "12"))
+    # Opus 5.5 always thinks; effort is the only dial. These are narrow read-and-locate tasks.
+    claude_effort: str = os.getenv("CLAUDE_EFFORT", "low")
+    llm_cache: bool = os.getenv("LLM_CACHE", "true").lower() == "true"
     use_textract: bool = os.getenv("USE_TEXTRACT", "false").lower() == "true"
 
 

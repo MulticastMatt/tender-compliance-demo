@@ -100,6 +100,8 @@ The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task
 
 `scripts/demo.sh` starts the API (Claude on Bedrock) and the UI together and opens the browser. `LLM_PROVIDER=fake scripts/demo.sh` runs offline.
 
+Speed settings: checks run in parallel (`LLM_CONCURRENCY`, default 12), Claude runs at `CLAUDE_EFFORT=low` (Opus 5.5 always thinks; effort is the dial), and responses are cached in Postgres by a hash of model, effort and prompt, so re-running the same documents is near-instant. `LLM_CACHE=false` forces fresh calls. Eval numbers should be taken with the cache off.
+
 ## Tests and evals
 
 ```bash

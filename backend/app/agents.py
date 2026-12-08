@@ -99,9 +99,12 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
     else:
         from .llm import structured
 
+        # Passages are numbered 1..n in the prompt rather than by database id, so the same
+        # documents give the same prompt in any tender (and hit the response cache).
+        n_of = {e["id"]: n for n, e in enumerate(evidence, start=1)}
         passages = "\n\n".join(
-            f"[id={e['id']}] {e['filename']} rev {e['revision']}, page {e['page']}:\n{e['text']}"
-            for e in evidence
+            f"[id={n}] {e['filename']} rev {e['revision']}, page {e['page']}:\n{e['text']}"
+            for n, e in enumerate(evidence, start=1)
         )
         note = ""
         if ghost_refs:
@@ -112,7 +115,7 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
             )
         if facts:
             note += "\nUnit facts computed by code from the evidence:\n" + "\n".join(
-                f"- [id={eid}] {fact}" for eid, fact in facts
+                f"- [id={n_of[eid]}] {fact}" for eid, fact in facts
             )
         user = (
             f"Requirement (clause {requirement.get('clause_ref') or 'n/a'}):\n"
@@ -120,6 +123,8 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
         )
         judgment, _ = structured(CHECK_SYSTEM, user, ComplianceJudgment, max_tokens=4000)
         log.info("checked clause %s: %s", requirement.get("clause_ref"), judgment.status)
+        by_n = {n: e["id"] for e, n in ((e, n_of[e["id"]]) for e in evidence)}
+        judgment = judgment.model_copy(update={"evidence_id": by_n.get(judgment.evidence_id)})
     # Code, not the model, enforces the citation rule.
     valid_ids = {e["id"] for e in evidence}
     if judgment.status != "unresolved" and judgment.evidence_id not in valid_ids:
