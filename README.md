@@ -96,6 +96,10 @@ npx cdk destroy          # tear it all down when you're done
 
 The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task per service. Running all day, it should cost a few dollars a day plus Bedrock tokens. Destroy it between sessions. The demo has **no authentication**: don't upload real customer documents to it.
 
+## Bid comparison
+
+Upload up to two vendors' offers (each offer document number is one vendor; give the vendor name on upload, and later revisions inherit it). A run judges every requirement against each vendor's current offer revision. `GET /runs/{id}/comparison` returns each clause's verdict per vendor and a score per vendor (compliant 1, partial ½, otherwise 0, per clause, after reviewer corrections), all computed in code. The UI shows vendor cards, the leader, and a side-by-side table that highlights clauses where the vendors differ. Clarification letters are drafted per vendor (`?offer=OF-15`). The `bid` eval package (`--package bid`) adds a second vendor, OF-15, to the hard package.
+
 ## Clarification letter
 
 After a run, **Draft clarification letter** (`POST /runs/{id}/clarifications`) turns every non-compliant, partial or unresolved clause into a numbered technical question (TQ) for the supplier. Reviewer corrections count. Code picks the clauses, numbers them, and attaches the spec and offer references; Claude only words each question, with a template fallback. Documents missing from the package go in an internal note at the end, since the client, not the supplier, has to supply them. The draft is editable, copyable and downloadable as Markdown; nothing is sent from the app.

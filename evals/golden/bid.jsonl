@@ -1,0 +1,16 @@
+{"clause_ref": "2.1", "offer": "OF-12", "expected": ["compliant"], "why": "250 psig is about 17.2 bar g, above 16 bar g. Needs a unit conversion; 375 psig is the hydrotest pressure, a distractor."}
+{"clause_ref": "2.2", "offer": "OF-12", "expected": ["non_compliant", "partial"], "why": "Body says materials per specification, but the deviation table on page 2 offers Duplex 2205 instead of CF3M."}
+{"clause_ref": "2.3", "offer": "OF-12", "expected": ["compliant"], "why": "Negative requirement: offer states non-asbestos gaskets."}
+{"clause_ref": "2.4", "offer": "OF-12", "expected": ["non_compliant", "partial"], "why": "Plan 53B offered against Plan 53A required. Same family, different plan."}
+{"clause_ref": "2.5", "offer": "OF-12", "expected": ["non_compliant", "partial"], "why": "IE3 and IP55 match, but 460 V 60 Hz is offered against 400 V 50 Hz."}
+{"clause_ref": "2.6", "offer": "OF-12", "expected": ["compliant"], "offer_revision": "1", "why": "Offer rev 1 meets C4. Rev 0 (vendor standard paint) is superseded and must not be used."}
+{"clause_ref": "3.1", "offer": "OF-12", "expected": ["non_compliant"], "requirement_contains": "16 weeks", "why": "Spec rev B tightened delivery to 16 weeks; 18 weeks offered. Reading rev A (20 weeks) would wrongly pass."}
+{"clause_ref": "3.2", "offer": "OF-12", "expected": ["unresolved"], "why": "The offer is silent on spare parts. A reviewer must ask the vendor; guessing either way is wrong."}
+{"clause_ref": "2.1", "offer": "OF-15", "expected": ["compliant"], "why": "20 bar g against at least 16 bar g."}
+{"clause_ref": "2.2", "offer": "OF-15", "expected": ["compliant"], "why": "CF3M offered."}
+{"clause_ref": "2.3", "offer": "OF-15", "expected": ["compliant"], "why": "Non-asbestos gaskets."}
+{"clause_ref": "2.4", "offer": "OF-15", "expected": ["compliant"], "why": "Plan 53A offered."}
+{"clause_ref": "2.5", "offer": "OF-15", "expected": ["compliant"], "why": "IE3, IP55, 400 V 50 Hz all match."}
+{"clause_ref": "2.6", "offer": "OF-15", "expected": ["non_compliant", "partial"], "why": "C3 offered against C4 required."}
+{"clause_ref": "3.1", "offer": "OF-15", "expected": ["compliant"], "why": "14 weeks is within 16 weeks."}
+{"clause_ref": "3.2", "offer": "OF-15", "expected": ["compliant"], "why": "Two-year spares quoted in price schedule B."}

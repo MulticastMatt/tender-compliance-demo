@@ -146,3 +146,48 @@ def test_letter_lists_missing_documents_as_internal(tmp_path, monkeypatch):
         letter = client.post(f"/runs/{result['run_id']}/clarifications").json()
     assert letter["missing_documents"] == {"DS-22": ["2.5"]}
     assert "Internal, remove before sending" in letter["markdown"]
+
+
+def test_bid_comparison_two_vendors(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    evals = _load_eval_module()
+    with TestClient(app) as client:
+        result = evals.run(client, "bid")
+        tid, run_id = result["tender_id"], result["run_id"]
+        cmp = client.get(f"/runs/{run_id}/comparison").json()
+        # A third vendor is refused; a new revision of an existing vendor is not.
+        with open(os.path.join(SAMPLES, "OF-7_rev0.pdf"), "rb") as f:
+            third = client.post(
+                f"/tenders/{tid}/documents",
+                files={"file": ("OF-7_rev0.pdf", f, "application/pdf")},
+                data={"role": "offer", "doc_number": "OF-7", "revision": "0", "vendor": "Third"},
+            )
+        letter_b = client.post(f"/runs/{run_id}/clarifications", params={"offer": "OF-15"}).json()
+        letter_default = client.post(f"/runs/{run_id}/clarifications").json()
+        docs = client.get(f"/tenders/{tid}/documents").json()
+
+    assert third.status_code == 400 and "up to 2 vendors" in third.json()["detail"]
+    assert [v["vendor"] for v in cmp["vendors"]] == ["Acme Pumps", "Borealis Flow"]
+    # Vendor name carries over to OF-12 rev 1, which was uploaded without one.
+    assert {d["revision"]: d["vendor"] for d in docs if d["doc_number"] == "OF-12"} == {
+        "0": "Acme Pumps",
+        "1": "Acme Pumps",
+    }
+    clauses = [r["clause_ref"] for r in cmp["rows"]]
+    assert clauses == ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "3.1", "3.2"]
+    for row in cmp["rows"]:
+        assert set(row["cells"]) == {"OF-12", "OF-15"}
+    for v in cmp["vendors"]:
+        assert v["clauses"] == 8 and 0.0 <= v["score"] <= 1.0
+    # Only the current revision of each vendor's offer was judged.
+    assert {(v["offer_doc"], str(v["offer_revision"])) for v in result["verdicts"]} == {
+        ("OF-12", "1"),
+        ("OF-15", "0"),
+    }
+    assert letter_b["vendor"] == "Borealis Flow" and "**To:** Borealis Flow" in letter_b["markdown"]
+    assert letter_default["offer"] == "OF-12"
+    assert {v["offer"] for v in letter_b["vendors"]} == {"OF-12", "OF-15"}

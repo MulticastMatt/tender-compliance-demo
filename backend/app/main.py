@@ -15,10 +15,11 @@ from pydantic import BaseModel
 
 from . import graph
 from .clarify import build_letter
+from .compare import compare_bids
 from .config import settings
 from .db import connect
 from .models import Status
-from .pipeline import ingest_document, run_compliance
+from .pipeline import TooManyVendors, ingest_document, run_compliance
 from .render import local_copy, render_highlight
 
 log = logging.getLogger("uvicorn.error")
@@ -74,7 +75,7 @@ def list_documents(tender_id: int):
     with connect() as conn:
         current = set(graph.current_document_ids(conn, tender_id))
         rows = conn.execute(
-            "SELECT id, role, doc_number, revision, filename, page_count FROM documents "
+            "SELECT id, role, doc_number, revision, filename, page_count, vendor FROM documents "
             "WHERE tender_id=%s ORDER BY doc_number, revision",
             (tender_id,),
         ).fetchall()
@@ -88,6 +89,7 @@ async def upload_document(
     role: str = Form(...),
     doc_number: str = Form(...),
     revision: str = Form("0"),
+    vendor: str | None = Form(None),
 ):
     if role not in ("spec", "offer", "reference"):
         raise HTTPException(400, "role must be spec, offer or reference")
@@ -99,8 +101,10 @@ async def upload_document(
     try:
         with connect() as conn:
             return ingest_document(
-                conn, tender_id, role, doc_number, revision, os.path.basename(file.filename), path
+                conn, tender_id, role, doc_number, revision, os.path.basename(file.filename), path, vendor
             )
+    except TooManyVendors as exc:
+        raise HTTPException(400, str(exc)) from exc
     finally:
         os.unlink(path)
 
@@ -123,6 +127,7 @@ def get_verdicts(run_id: int):
         return conn.execute(
             "SELECT v.id, v.status, v.offered_value, v.rationale, r.clause_ref, "
             "r.text AS requirement, r.required_value, od.filename AS offer_file, "
+            "od.doc_number AS offer_doc, COALESCE(od.vendor, od.doc_number) AS vendor, "
             "od.revision AS offer_revision, c.page AS cited_page, c.bbox AS cited_bbox, "
             "c.text AS cited_text, c.id AS cited_chunk_id, "
             "r.chunk_id AS spec_chunk_id, sc.page AS spec_page, sd.filename AS spec_file, "
@@ -133,19 +138,32 @@ def get_verdicts(run_id: int):
             "JOIN documents od ON od.id=v.offer_document_id "
             "LEFT JOIN chunks c ON c.id=v.citation_chunk_id "
             "JOIN chunks sc ON sc.id=r.chunk_id JOIN documents sd ON sd.id=sc.document_id "
-            "WHERE v.run_id=%s ORDER BY r.id",
+            "WHERE v.run_id=%s ORDER BY r.id, vendor",
             (run_id,),
         ).fetchall()
 
 
+def _require_run(conn, run_id: int) -> None:
+    if not conn.execute("SELECT 1 FROM runs WHERE id=%s", (run_id,)).fetchone():
+        raise HTTPException(404, "No such run")
+
+
 @api.post("/runs/{run_id}/clarifications")
-def draft_clarifications(run_id: int):
-    """Draft a clarification letter for the supplier from this run's flagged verdicts.
-    Reviewer corrections count. The letter is returned for a human to edit and send."""
+def draft_clarifications(run_id: int, offer: str | None = None):
+    """Draft a clarification letter for one supplier (offer doc number; default the first)
+    from this run's flagged verdicts. Reviewer corrections count. The letter is returned for a
+    human to edit and send."""
     with connect() as conn:
-        if not conn.execute("SELECT 1 FROM runs WHERE id=%s", (run_id,)).fetchone():
-            raise HTTPException(404, "No such run")
-        return build_letter(conn, run_id)
+        _require_run(conn, run_id)
+        return build_letter(conn, run_id, offer)
+
+
+@api.get("/runs/{run_id}/comparison")
+def bid_comparison(run_id: int):
+    """Bid tabulation: each clause's verdict per vendor, and a score per vendor."""
+    with connect() as conn:
+        _require_run(conn, run_id)
+        return compare_bids(conn, run_id)
 
 
 @api.get("/chunks/{chunk_id}/page.png")

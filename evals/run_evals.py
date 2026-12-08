@@ -54,17 +54,31 @@ PACKAGES = {
             ("OF-12_rev1.pdf", "offer", "OF-12", "1"),
         ],
     },
+    "bid": {
+        "name": "Bid comparison: hydrocarbon transfer pumps",
+        "golden": "bid.jsonl",
+        "uploads": [
+            ("PS-200_revA.pdf", "spec", "PS-200", "A"),
+            ("OF-12_rev0.pdf", "offer", "OF-12", "0", "Acme Pumps"),
+            ("PS-200_revB.pdf", "spec", "PS-200", "B"),
+            ("OF-12_rev1.pdf", "offer", "OF-12", "1"),
+            ("OF-15_rev0.pdf", "offer", "OF-15", "0", "Borealis Flow"),
+        ],
+    },
 }
 
 SEVERITY = {"non_compliant": 3, "partial": 2, "unresolved": 1, "compliant": 0}
 
 
-def upload(client, tender_id, filename, role, doc_number, revision):
+def upload(client, tender_id, filename, role, doc_number, revision, vendor=None):
+    data = {"role": role, "doc_number": doc_number, "revision": revision}
+    if vendor:
+        data["vendor"] = vendor
     with open(os.path.join(SAMPLES, filename), "rb") as f:
         r = client.post(
             f"/tenders/{tender_id}/documents",
             files={"file": (filename, f, "application/pdf")},
-            data={"role": role, "doc_number": doc_number, "revision": revision},
+            data=data,
         )
     r.raise_for_status()
     return r.json()
@@ -73,8 +87,8 @@ def upload(client, tender_id, filename, role, doc_number, revision):
 def run(client, package: str = "sample") -> dict:
     pkg = PACKAGES[package]
     tid = client.post("/tenders", json={"name": pkg["name"]}).json()["id"]
-    for filename, role, doc_number, revision in pkg["uploads"]:
-        upload(client, tid, filename, role, doc_number, revision)
+    for spec in pkg["uploads"]:
+        upload(client, tid, *spec)
     run_id = client.post(f"/tenders/{tid}/runs", timeout=900).json()["run_id"]
     verdicts = client.get(f"/runs/{run_id}/verdicts").json()
     refs = client.get(f"/tenders/{tid}/references").json()
@@ -86,11 +100,14 @@ def load_golden(package: str) -> list[dict]:
     return [json.loads(line) for line in open(path) if line.strip()]
 
 
-def roll_up(verdicts: list[dict]) -> dict[str, list[dict]]:
-    """Group verdicts by clause, most severe first."""
-    by_clause: dict[str, list[dict]] = {}
+def roll_up(verdicts: list[dict]) -> dict:
+    """Group verdicts by clause, most severe first. Keys are the clause and, for multi-vendor
+    runs, also (offer doc number, clause)."""
+    by_clause: dict = {}
     for v in verdicts:
         by_clause.setdefault(v["clause_ref"], []).append(v)
+        if v.get("offer_doc"):
+            by_clause.setdefault((v["offer_doc"], v["clause_ref"]), []).append(v)
     for vs in by_clause.values():
         vs.sort(key=lambda v: SEVERITY.get(v["status"], 0), reverse=True)
     return by_clause
@@ -98,9 +115,11 @@ def roll_up(verdicts: list[dict]) -> dict[str, list[dict]]:
 
 def score(verdicts: list[dict], golden: list[dict]) -> dict:
     by_clause = roll_up(verdicts)
+    multi = len({v.get("offer_doc") for v in verdicts}) > 1
     rows, correct, rev_checks, rev_ok = [], 0, 0, 0
     for g in golden:
-        vs = by_clause.get(g["clause_ref"], [])
+        key = (g["offer"], g["clause_ref"]) if (g.get("offer"), g["clause_ref"]) in by_clause else g["clause_ref"]
+        vs = by_clause.get(key, [])
         status = vs[0]["status"] if vs else "missing"
         ok = status in g["expected"]
         notes = []
@@ -140,9 +159,9 @@ def score(verdicts: list[dict], golden: list[dict]) -> dict:
 
 def report(package: str, result: dict, s: dict) -> None:
     print(f"== {package}: {PACKAGES[package]['name']}")
-    print(f"{'clause':<8}{'expected':<26}{'got':<16}{'':<6}{'n':<4}notes")
+    print(f"{'clause':<14}{'expected':<26}{'got':<16}{'':<6}{'n':<4}notes")
     for clause, exp, got, mark, notes, n in s["rows"]:
-        print(f"{clause:<8}{exp:<26}{got:<16}{mark:<6}{n:<4}{notes}")
+        print(f"{clause:<14}{exp:<26}{got:<16}{mark:<6}{n:<4}{notes}")
     print()
     print(f"accuracy            {s['correct']}/{s['total']} ({s['accuracy']:.0%})")
     print(f"verdicts            {s['verdict_count']}")

@@ -140,3 +140,16 @@ button.link:hover { background: none; text-decoration: underline; }
   background: var(--surface-2); border: 1px solid var(--border-bright);
 }
 .letter textarea:focus { outline: none; border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }
+
+.vendor-tag { margin-top: 4px; font-size: 11px; color: var(--purple-soft); font-weight: 600; }
+.vendor-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.vendor-card { display: grid; gap: 6px; }
+.vendor-card.leader { border-color: var(--accent-border); box-shadow: 0 0 32px #e3ff3014; }
+.vendor-card .score { font: 500 44px/1 var(--font-display); letter-spacing: -.03em; color: var(--text); }
+.vendor-card.leader .score { color: var(--accent); }
+.vendor-card .counts { gap: 6px; margin-top: 6px; }
+table.compare { margin-top: 4px; }
+table.compare tr.differs td { background: #e3ff3008; }
+table.compare tr.differs td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.offered { margin-top: 6px; color: var(--text-muted); }
+@media (max-width: 900px) { .vendor-cards { grid-template-columns: 1fr; } }

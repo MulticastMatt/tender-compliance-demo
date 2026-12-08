@@ -18,6 +18,8 @@ Both packages are invented for testing.
 - the offer itself is revised, and only revision 1 meets the coating clause
 - a multi-value requirement where one value fails (voltage/frequency)
 - a near-miss identifier (seal Plan 53A required, 53B offered)
+
+"bid" adds a second vendor's offer (OF-15) to the hard package, for the bid comparison.
 """
 
 import os
@@ -131,6 +133,27 @@ def hard_offer(rev: str) -> list[list]:
     return [p1, p2]
 
 
+# A second vendor for the bid comparison. Stronger on most clauses, but its coating is one
+# corrosivity category short (C3 against C4), and it answers the spare parts clause.
+SECOND_OFFER = [
+    [
+        "1. Design data: design pressure 20 bar g; maximum allowable working pressure 20 bar g.",
+        "2. Casing material: ASTM A351 CF3M.",
+        "3. Gaskets: non-asbestos spiral wound, 316L with graphite.",
+        "4. Mechanical seal: API 682 Category 2 cartridge seal, flush Plan 53A.",
+        "5. Motor: IE3, IP55, 400 V 50 Hz, TEFC.",
+        "6. Painting: ISO 12944 corrosivity category C3, medium durability.",
+    ],
+    [
+        "7. Commercial",
+        "7.1 Delivery: 14 weeks from purchase order, ex works.",
+        "7.2 Spare parts: recommended spares for two years of operation are quoted separately "
+        "in price schedule B.",
+        "7.3 Offer validity: 60 days.",
+    ],
+]
+
+
 def write_pages(path: str, title: str, pages: list[list]) -> None:
     """Multi-page writer. A page item is a line of text (wrapped) or ("table", rows, col_widths)."""
     c = canvas.Canvas(path, pagesize=A4)
@@ -193,6 +216,7 @@ def main() -> None:
         )
     for rev in ("0", "1"):
         write_pages(os.path.join(OUT, f"OF-12_rev{rev}.pdf"), f"Offer OF-12, revision {rev}", hard_offer(rev))
+    write_pages(os.path.join(OUT, "OF-15_rev0.pdf"), "Offer OF-15, revision 0", SECOND_OFFER)
     print(f"Wrote sample PDFs to {OUT}")
 
 

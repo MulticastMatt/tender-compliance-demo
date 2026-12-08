@@ -35,15 +35,50 @@ def store_file(tender_id: int, filename: str, local_path: str) -> str:
     return dest
 
 
+MAX_VENDORS = 2
+
+
+class TooManyVendors(ValueError):
+    pass
+
+
+def offer_vendor(conn, tender_id: int, doc_number: str, vendor: str | None) -> str:
+    """Vendor for an offer: as given, else the one on an earlier revision, else the doc number.
+    A tender compares at most MAX_VENDORS offers (distinct offer document numbers)."""
+    doc_number = doc_number.upper()
+    rows = conn.execute(
+        "SELECT doc_number, vendor FROM documents WHERE tender_id=%s AND role='offer' ORDER BY id",
+        (tender_id,),
+    ).fetchall()
+    known = {r["doc_number"]: r["vendor"] for r in rows}
+    if doc_number not in known and len(known) >= MAX_VENDORS:
+        raise TooManyVendors(
+            f"This demo compares up to {MAX_VENDORS} vendors; the tender already has offers "
+            f"{', '.join(sorted(known))}. Upload a new revision of one of them instead."
+        )
+    return (vendor or "").strip() or known.get(doc_number) or doc_number
+
+
 def ingest_document(
-    conn, tender_id: int, role: str, doc_number: str, revision: str, filename: str, local_path: str
+    conn,
+    tender_id: int,
+    role: str,
+    doc_number: str,
+    revision: str,
+    filename: str,
+    local_path: str,
+    vendor: str | None = None,
 ) -> dict:
+    if role == "offer":
+        vendor = offer_vendor(conn, tender_id, doc_number, vendor)
+    else:
+        vendor = None
     blocks, page_count = parse_pdf(local_path)
     storage_key = store_file(tender_id, f"{doc_number}_rev{revision}_{filename}", local_path)
     doc = conn.execute(
         "INSERT INTO documents (tender_id, role, doc_number, revision, filename, storage_key, "
-        "page_count) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-        (tender_id, role, doc_number.upper(), revision.upper(), filename, storage_key, page_count),
+        "page_count, vendor) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        (tender_id, role, doc_number.upper(), revision.upper(), filename, storage_key, page_count, vendor),
     ).fetchone()
     vectors = embed([b.text for b in blocks]) if blocks else []
     chunk_rows = []
@@ -62,6 +97,7 @@ def ingest_document(
         "pages": page_count,
         "chunks": len(chunk_rows),
         "references_resolved": resolved,
+        "vendor": vendor,
     }
 
 

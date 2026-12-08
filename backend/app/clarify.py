@@ -13,11 +13,11 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from . import graph
+from .compare import clause_key, clause_sort_key, roll_up, vendors_of, verdict_rows
 from .config import settings
 
 log = logging.getLogger("uvicorn.error")
 
-SEVERITY = {"non_compliant": 3, "partial": 2, "unresolved": 1, "compliant": 0}
 LABEL = {"non_compliant": "Non-compliant", "partial": "Partial", "unresolved": "Not addressed"}
 
 DRAFT_SYSTEM = """You draft technical clarification questions (TQs) from a buyer's engineer to a
@@ -40,35 +40,19 @@ class DraftQuestions(BaseModel):
     questions: list[DraftQuestion]
 
 
-def _flagged(conn, run_id: int) -> tuple[list[dict], str]:
-    """One row per (offer, clause) whose worst effective verdict is not compliant."""
-    rows = conn.execute(
-        "SELECT v.status, v.offered_value, v.rationale, r.clause_ref, r.text AS requirement, "
-        "r.chunk_id AS spec_chunk_id, sc.page AS spec_page, sd.doc_number AS spec_doc, "
-        "sd.revision AS spec_rev, od.id AS offer_id, od.doc_number AS offer_doc, "
-        "od.revision AS offer_rev, c.page AS cited_page, c.text AS cited_text, t.name AS tender, "
-        "(SELECT corrected_status FROM corrections k WHERE k.verdict_id=v.id "
-        " ORDER BY k.id DESC LIMIT 1) AS corrected_status "
-        "FROM verdicts v JOIN requirements r ON r.id=v.requirement_id "
-        "JOIN chunks sc ON sc.id=r.chunk_id JOIN documents sd ON sd.id=sc.document_id "
-        "JOIN documents od ON od.id=v.offer_document_id JOIN runs ru ON ru.id=v.run_id "
-        "JOIN tenders t ON t.id=ru.tender_id "
-        "LEFT JOIN chunks c ON c.id=v.citation_chunk_id "
-        "WHERE v.run_id=%s ORDER BY r.id",
-        (run_id,),
-    ).fetchall()
-    by_clause: dict[tuple, dict] = {}
-    for row in rows:
-        row = dict(row)
-        row["effective"] = row["corrected_status"] or row["status"]
-        key = (row["offer_id"], row["clause_ref"] or row["requirement"][:40])
-        best = by_clause.get(key)
-        if best is None or SEVERITY[row["effective"]] > SEVERITY[best["effective"]]:
-            by_clause[key] = row
-    flagged = [r for r in by_clause.values() if r["effective"] != "compliant"]
+def _flagged(conn, run_id: int, offer: str | None) -> tuple[list[dict], str, list[dict], str | None]:
+    """One row per clause of the chosen offer whose worst effective verdict is not compliant."""
+    rows = verdict_rows(conn, run_id)
+    vendors = vendors_of(rows)
+    tender = rows[0]["tender"] if rows else ""
+    if not vendors:
+        return [], tender, vendors, None
+    chosen = (offer or vendors[0]["offer"]).upper()
+    rows = [r for r in rows if r["offer_doc"] == chosen]
+    flagged = [r for r in roll_up(rows).values() if r["effective"] != "compliant"]
     for r in flagged:
         r["missing_refs"] = graph.unresolved_references_for_chunk(conn, r["spec_chunk_id"])
-    return flagged, (rows[0]["tender"] if rows else "")
+    return flagged, tender, vendors, chosen
 
 
 def _without_number(text: str, clause: str | None) -> str:
@@ -118,14 +102,9 @@ def _draft(items: list[dict]) -> dict[str, str]:
     return questions
 
 
-def build_letter(conn, run_id: int) -> dict:
-    flagged, tender = _flagged(conn, run_id)
-    flagged.sort(
-        key=lambda r: (
-            r["offer_doc"],
-            [int(p) if p.isdigit() else p for p in (r["clause_ref"] or "").split(".")],
-        )
-    )
+def build_letter(conn, run_id: int, offer: str | None = None) -> dict:
+    flagged, tender, vendors, chosen = _flagged(conn, run_id, offer)
+    flagged.sort(key=lambda r: clause_sort_key(clause_key(r)))
     for n, item in enumerate(flagged, start=1):
         item["key"] = f"TQ-{n:02d}"
     questions = _draft(flagged)
@@ -150,24 +129,26 @@ def build_letter(conn, run_id: int) -> dict:
         )
         for ref in i["missing_refs"]:
             missing.setdefault(ref, []).append(i["clause_ref"])
+    vendor = next((v for v in vendors if v["offer"] == chosen), None)
     return {
         "tender": tender,
+        "offer": chosen,
+        "vendor": vendor["vendor"] if vendor else None,
+        "vendors": vendors,
         "items": items,
         "missing_documents": missing,
-        "markdown": _markdown(tender, flagged, items, missing),
+        "markdown": _markdown(tender, vendor, flagged, items, missing),
     }
 
 
-def _markdown(tender: str, flagged: list[dict], items: list[dict], missing: dict) -> str:
+def _markdown(tender: str, vendor: dict | None, flagged: list[dict], items: list[dict], missing: dict) -> str:
     out = [f"# Technical clarifications: {tender}", ""]
+    if vendor:
+        out.append(f"**To:** {vendor['vendor']}  ")
+        out.append(f"**Offer:** {vendor['offer']} rev {vendor['revision']}  ")
     if flagged:
-        f = flagged[0]
-        out += [
-            f"**Offer:** {f['offer_doc']} rev {f['offer_rev']}  ",
-            f"**Specification:** {f['spec_doc']} rev {f['spec_rev']}  ",
-            f"**Date:** {date.today():%d %B %Y}",
-            "",
-        ]
+        out.append(f"**Specification:** {flagged[0]['spec_doc']} rev {flagged[0]['spec_rev']}  ")
+    out += [f"**Date:** {date.today():%d %B %Y}", ""]
     if not items:
         out += ["No clarifications needed: every clause was judged compliant.", ""]
     else:

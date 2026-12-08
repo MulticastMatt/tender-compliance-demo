@@ -18,6 +18,8 @@ type Verdict = {
   required_value: string | null;
   offer_file: string;
   offer_revision: string;
+  offer_doc: string;
+  vendor: string;
   cited_page: number | null;
   cited_text: string | null;
   cited_chunk_id: number | null;
@@ -30,12 +32,43 @@ type Verdict = {
 
 type Letter = {
   tender: string;
+  offer: string | null;
+  vendor: string | null;
+  vendors: { offer: string; vendor: string }[];
   items: { key: string; clause_ref: string; status: Status; question: string }[];
   missing_documents: Record<string, string[]>;
   markdown: string;
 };
 
-type Doc = { id: number; role: string; doc_number: string; revision: string; filename: string; current: boolean };
+type Doc = {
+  id: number;
+  role: string;
+  doc_number: string;
+  revision: string;
+  filename: string;
+  current: boolean;
+  vendor: string | null;
+};
+
+type Cell = {
+  status: Status;
+  corrected: boolean;
+  offered_value: string | null;
+  rationale: string;
+  cited_page: number | null;
+};
+type Comparison = {
+  vendors: {
+    offer: string;
+    revision: string;
+    vendor: string;
+    clauses: number;
+    score: number;
+    counts: Record<Status, number>;
+  }[];
+  leader: string | null;
+  rows: { clause_ref: string; requirement: string; differs: boolean; cells: Record<string, Cell | null> }[];
+};
 type Ref = { cited: string; kind: string; resolved: boolean; citations: number; cited_from: string };
 
 const LABEL: Record<Status, string> = {
@@ -63,6 +96,7 @@ export default function Home() {
   const [letter, setLetter] = useState<Letter | null>(null);
   const [letterText, setLetterText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
 
   async function guard(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -107,13 +141,20 @@ export default function Home() {
       setRunId(run_id);
       setLetter(null);
       setVerdicts(await api<Verdict[]>(`/runs/${run_id}/verdicts`));
+      await loadComparison(run_id);
       await refreshDocs(tenderId);
     });
 
-  const draftLetter = () =>
+  async function loadComparison(id: number) {
+    const c = await api<Comparison>(`/runs/${id}/comparison`);
+    setComparison(c.vendors.length > 1 ? c : null);
+  }
+
+  const draftLetter = (offer?: string | null) =>
     guard("Drafting clarification letter", async () => {
       if (!runId) return;
-      const l = await api<Letter>(`/runs/${runId}/clarifications`, { method: "POST" });
+      const q = offer ? `?offer=${encodeURIComponent(offer)}` : "";
+      const l = await api<Letter>(`/runs/${runId}/clarifications${q}`, { method: "POST" });
       setLetter(l);
       setLetterText(l.markdown);
       setCopied(false);
@@ -128,7 +169,8 @@ export default function Home() {
     const url = URL.createObjectURL(new Blob([letterText], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `clarifications-${(letter?.tender || "tender").replace(/\W+/g, "-").toLowerCase()}.md`;
+    const name = `${letter?.tender || "tender"} ${letter?.vendor || ""}`.trim();
+    a.download = `clarifications-${name.replace(/\W+/g, "-").toLowerCase()}.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -141,7 +183,10 @@ export default function Home() {
         body: JSON.stringify({ corrected_status: status }),
       });
       setVerdicts((all) => all.map((x) => (x.id === v.id ? { ...x, corrected_status: status } : x)));
+      if (runId && comparison) await loadComparison(runId);
     });
+
+  const multiVendor = new Set(verdicts.map((v) => v.offer_doc)).size > 1;
 
   const missing = refs.filter((r) => !r.resolved && r.kind === "document");
 
@@ -182,13 +227,14 @@ export default function Home() {
               <option value="reference">Reference</option>
             </select>
             <input name="doc_number" placeholder="Doc number, e.g. PS-100" required />
+            <input name="vendor" placeholder="Vendor (offers only)" size={18} />
             <input name="revision" placeholder="Revision" defaultValue="0" size={6} />
             <button>Upload</button>
           </form>
           {docs.length > 0 && (
             <table>
               <thead>
-                <tr><th>Document</th><th>Revision</th><th>Role</th><th>File</th></tr>
+                <tr><th>Document</th><th>Revision</th><th>Role</th><th>Vendor</th><th>File</th></tr>
               </thead>
               <tbody>
                 {docs.map((d) => (
@@ -196,6 +242,7 @@ export default function Home() {
                     <td>{d.doc_number}</td>
                     <td>{d.revision} {d.current ? "" : <span className="muted">(superseded)</span>}</td>
                     <td>{d.role}</td>
+                    <td>{d.vendor ?? ""}</td>
                     <td className="muted">{d.filename}</td>
                   </tr>
                 ))}
@@ -216,6 +263,75 @@ export default function Home() {
             {error && <span className="error">{error}</span>}
           </div>
 
+          {comparison && (
+            <>
+              <h2>Bid comparison</h2>
+              <div className="vendor-cards">
+                {comparison.vendors.map((v) => (
+                  <div key={v.offer} className={`card vendor-card ${comparison.leader === v.offer ? "leader" : ""}`}>
+                    <div className="row">
+                      <strong>{v.vendor}</strong>
+                      <span className="muted">
+                        {v.offer} rev {v.revision}
+                      </span>
+                      {comparison.leader === v.offer && <span className="pill">Leading</span>}
+                    </div>
+                    <div className="score">{Math.round(v.score * 100)}%</div>
+                    <div className="muted">technical compliance across {v.clauses} clauses</div>
+                    <div className="row counts">
+                      {(Object.keys(LABEL) as Status[]).map((s) => (
+                        <span key={s} className={`badge ${s}`}>
+                          {v.counts[s]} {LABEL[s].toLowerCase()}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="muted">
+                Score: compliant 1, partial ½, non-compliant and unresolved 0, per clause. Your corrections count.
+                Highlighted rows are where the vendors differ.
+              </p>
+              <table className="compare">
+                <thead>
+                  <tr>
+                    <th>Clause</th>
+                    <th>Requirement</th>
+                    {comparison.vendors.map((v) => (
+                      <th key={v.offer}>{v.vendor}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.rows.map((r) => (
+                    <tr key={r.clause_ref} className={r.differs ? "differs" : ""}>
+                      <td>{r.clause_ref}</td>
+                      <td>{r.requirement}</td>
+                      {comparison.vendors.map((v) => {
+                        const c = r.cells[v.offer];
+                        return (
+                          <td key={v.offer}>
+                            {c ? (
+                              <>
+                                <span className={`badge ${c.status}`}>{LABEL[c.status]}</span>
+                                {c.corrected && <span className="muted"> (reviewer)</span>}
+                                {c.offered_value && <div className="offered">{c.offered_value}</div>}
+                                {c.cited_page && <div className="muted">page {c.cited_page}</div>}
+                              </>
+                            ) : (
+                              <span className="muted">Not checked</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <h2>Verdicts and evidence</h2>
+            </>
+          )}
+
           {verdicts.length > 0 && (
             <table style={{ marginTop: 12 }}>
               <thead>
@@ -227,7 +343,10 @@ export default function Home() {
                   return (
                     <Fragment key={v.id}>
                     <tr>
-                      <td>{v.clause_ref}</td>
+                      <td>
+                        {v.clause_ref}
+                        {multiVendor && <div className="vendor-tag">{v.vendor}</div>}
+                      </td>
                       <td>{v.requirement}</td>
                       <td>
                         <span className={`badge ${shown}`}>{LABEL[shown]}</span>
@@ -304,9 +423,22 @@ export default function Home() {
             <>
               <h2>Clarification letter</h2>
               <div className="row">
-                <button className="primary" onClick={draftLetter} disabled={!!busy}>
-                  {letter ? "Redraft from current review" : "Draft clarification letter"}
-                </button>
+                {multiVendor &&
+                  Array.from(new Map(verdicts.map((v) => [v.offer_doc, v.vendor]))).map(([offer, vendor]) => (
+                    <button
+                      key={offer}
+                      className={letter?.offer === offer ? "primary" : ""}
+                      onClick={() => draftLetter(offer)}
+                      disabled={!!busy}
+                    >
+                      {letter?.offer === offer ? `Redraft for ${vendor}` : `Draft for ${vendor}`}
+                    </button>
+                  ))}
+                {!multiVendor && (
+                  <button className="primary" onClick={() => draftLetter()} disabled={!!busy}>
+                    {letter ? "Redraft from current review" : "Draft clarification letter"}
+                  </button>
+                )}
                 <span className="muted">
                   One question per non-compliant, partial or unresolved clause. Your corrections count.
                 </span>
@@ -315,6 +447,7 @@ export default function Home() {
                 <div className="card letter">
                   <div className="row letter-head">
                     <span className="pill">{letter.items.length} questions</span>
+                    {letter.vendor && <strong>{letter.vendor}</strong>}
                     {Object.keys(letter.missing_documents).length > 0 && (
                       <span className="muted">
                         Missing documents are listed in an internal note at the end. Remove it before sending.

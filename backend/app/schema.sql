@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tender_id, doc_number, revision)
 );
+-- Supplier name for offers, used by the bid comparison. Added later, so existing databases
+-- pick it up on startup.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS vendor TEXT;
 
 -- Chunks are structural (one clause or block), and every chunk keeps its page and box
 -- so any answer built from it can cite the exact place in the source.
