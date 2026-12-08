@@ -25,9 +25,14 @@ _client = None
 def _get_client():
     global _client
     if _client is None:
-        from anthropic import AnthropicBedrockMantle
+        if settings.claude_endpoint == "runtime":
+            from anthropic import AnthropicBedrock
 
-        _client = AnthropicBedrockMantle(aws_region=settings.aws_region)
+            _client = AnthropicBedrock(aws_region=settings.aws_region)
+        else:
+            from anthropic import AnthropicBedrockMantle
+
+            _client = AnthropicBedrockMantle(aws_region=settings.aws_region)
     return _client
 
 

@@ -25,6 +25,10 @@ class Settings:
     aws_region: str = os.getenv("AWS_REGION", "us-west-2")
     # Claude model on Bedrock (Mantle endpoint). Bedrock IDs carry the "anthropic." prefix.
     claude_model: str = os.getenv("CLAUDE_MODEL", "anthropic.claude-opus-5-5")
+    # Which Bedrock endpoint serves Claude: "mantle" (Messages API endpoint, IDs like
+    # anthropic.claude-opus-5-5) or "runtime" (bedrock-runtime, often needs an inference
+    # profile ID such as us.anthropic.claude-opus-5-5). Use whichever your account accepts.
+    claude_endpoint: str = os.getenv("CLAUDE_ENDPOINT", "mantle")
     # Used only if the main model declines a request (stop_reason == "refusal").
     claude_fallback_model: str = os.getenv("CLAUDE_FALLBACK_MODEL", "anthropic.claude-opus-4-8")
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "amazon.titan-embed-text-v2:0")
