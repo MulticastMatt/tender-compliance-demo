@@ -19,3 +19,6 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: upp
 .non_compliant { background: #fde4e4; color: #9b1c1c; }
 .unresolved { background: #ececef; color: #44444a; }
 blockquote { margin: 4px 0 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+button.link { border: 0; padding: 4px 0 0; background: none; color: #1a5fb4; text-decoration: underline; }
+.page-view { background: #f3f3f5; }
+.page-view img { display: block; max-width: 760px; width: 100%; margin-top: 8px; border: 1px solid var(--line); background: #fff; }

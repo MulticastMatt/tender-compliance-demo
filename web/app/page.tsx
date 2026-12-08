@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 // Local dev: NEXT_PUBLIC_API_URL=http://localhost:8000. In AWS the load balancer serves the
 // API at /api on the same origin, so the default needs no configuration.
@@ -20,6 +20,7 @@ type Verdict = {
   offer_revision: string;
   cited_page: number | null;
   cited_text: string | null;
+  cited_chunk_id: number | null;
   corrected_status: Status | null;
 };
 
@@ -46,6 +47,7 @@ export default function Home() {
   const [refs, setRefs] = useState<Ref[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openPage, setOpenPage] = useState<number | null>(null); // verdict id showing its page
 
   async function guard(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -173,7 +175,8 @@ export default function Home() {
                 {verdicts.map((v) => {
                   const shown = v.corrected_status ?? v.status;
                   return (
-                    <tr key={v.id}>
+                    <Fragment key={v.id}>
+                    <tr>
                       <td>{v.clause_ref}</td>
                       <td>{v.requirement}</td>
                       <td>
@@ -188,6 +191,14 @@ export default function Home() {
                               {v.offer_file} rev {v.offer_revision}, page {v.cited_page}
                             </div>
                             <blockquote>{v.cited_text}</blockquote>
+                            {v.cited_chunk_id && (
+                              <button
+                                className="link"
+                                onClick={() => setOpenPage(openPage === v.id ? null : v.id)}
+                              >
+                                {openPage === v.id ? "Hide page" : "Show on page"}
+                              </button>
+                            )}
                           </>
                         ) : (
                           <span className="muted">No citation</span>
@@ -201,6 +212,22 @@ export default function Home() {
                         </select>
                       </td>
                     </tr>
+                    {openPage === v.id && v.cited_chunk_id && (
+                      <tr>
+                        <td colSpan={5} className="page-view">
+                          <div className="muted">
+                            {v.offer_file} rev {v.offer_revision}, page {v.cited_page}. The highlighted
+                            box is the passage this verdict relies on.
+                          </div>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`${API}/chunks/${v.cited_chunk_id}/page.png`}
+                            alt={`Page ${v.cited_page} of ${v.offer_file} with the cited passage highlighted`}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tbody>

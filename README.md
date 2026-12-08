@@ -43,6 +43,7 @@ It is deliberately one thin slice, so every layer is visible: parsing, hybrid re
 | `backend/app/agents.py` | Requirement extractor and compliance checker (prompts live here) |
 | `backend/app/llm.py` | Claude on Amazon Bedrock with schema-validated output and refusal fallback |
 | `backend/app/pipeline.py` | Ingestion and compliance runs |
+| `backend/app/render.py` | Renders a cited page with the cited region highlighted (`GET /chunks/{id}/page.png`) |
 | `backend/app/main.py` | FastAPI endpoints |
 | `backend/app/schema.sql` | Tables, vector and full-text indexes, graph edges |
 | `web/` | Next.js review app: upload, run, see cited verdicts, correct them |
@@ -115,7 +116,6 @@ CI (`.github/workflows/ci.yml`) runs lint, the full test suite against pgvector,
 
 ## What to build next
 
-- Highlight the cited bounding box on a rendered page image in the review UI.
 - Feed reviewer corrections back as few-shot examples and alias mappings, not only as eval cases.
 - Run compliance checks as background jobs on a queue (SQS) instead of inside the request.
 - Per-tenant isolation, authentication (Cognito) and an audit log of every reviewer action.

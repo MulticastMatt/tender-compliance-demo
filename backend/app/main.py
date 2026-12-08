@@ -8,7 +8,7 @@ import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -17,6 +17,7 @@ from .config import settings
 from .db import connect
 from .models import Status
 from .pipeline import ingest_document, run_compliance
+from .render import local_copy, render_highlight
 
 
 @asynccontextmanager
@@ -113,7 +114,7 @@ def get_verdicts(run_id: int):
             "SELECT v.id, v.status, v.offered_value, v.rationale, r.clause_ref, "
             "r.text AS requirement, r.required_value, od.filename AS offer_file, "
             "od.revision AS offer_revision, c.page AS cited_page, c.bbox AS cited_bbox, "
-            "c.text AS cited_text, "
+            "c.text AS cited_text, c.id AS cited_chunk_id, "
             "(SELECT corrected_status FROM corrections k WHERE k.verdict_id=v.id "
             " ORDER BY k.id DESC LIMIT 1) AS corrected_status "
             "FROM verdicts v JOIN requirements r ON r.id=v.requirement_id "
@@ -122,6 +123,22 @@ def get_verdicts(run_id: int):
             "WHERE v.run_id=%s ORDER BY r.id",
             (run_id,),
         ).fetchall()
+
+
+@api.get("/chunks/{chunk_id}/page.png")
+def cited_page_image(chunk_id: int):
+    """The page a chunk came from, with the chunk's region highlighted."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT c.page, c.bbox, d.storage_key FROM chunks c "
+            "JOIN documents d ON d.id=c.document_id WHERE c.id=%s",
+            (chunk_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No such chunk")
+    with local_copy(row["storage_key"]) as path:
+        png = render_highlight(path, row["page"], row["bbox"])
+    return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
 
 
 @api.get("/tenders/{tender_id}/references")

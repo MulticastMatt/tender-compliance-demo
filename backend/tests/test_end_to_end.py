@@ -64,6 +64,15 @@ def test_sample_tender_end_to_end(tmp_path, monkeypatch):
         if v["status"] != "unresolved":
             assert v["cited_text"]
 
+    # The cited page renders as an image with the box drawn on it.
+    chunk_id = by_clause["2.2"]["cited_chunk_id"]
+    with TestClient(app) as client:
+        img = client.get(f"/chunks/{chunk_id}/page.png")
+        assert client.get("/chunks/999999/page.png").status_code == 404
+    assert img.status_code == 200
+    assert img.headers["content-type"] == "image/png"
+    assert img.content[:8] == b"\x89PNG\r\n\x1a\n"
+
     golden = [json.loads(x) for x in open(os.path.join(ROOT, "evals", "golden", "sample.jsonl"))]
     scores = evals.score(result["verdicts"], golden)
     assert scores["used_current_revision"]
