@@ -86,6 +86,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export default function Home() {
   const [tenderId, setTenderId] = useState<number | null>(null);
+  const [tenderName, setTenderName] = useState("");
   const [docs, setDocs] = useState<Doc[]>([]);
   const [verdicts, setVerdicts] = useState<Verdict[]>([]);
   const [refs, setRefs] = useState<Ref[]>([]);
@@ -117,13 +118,18 @@ export default function Home() {
 
   const createTender = (form: FormData) =>
     guard("Creating tender", async () => {
-      const t = await api<{ id: number }>("/tenders", {
+      const t = await api<{ id: number; name: string }>("/tenders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: form.get("name") }),
       });
       setTenderId(t.id);
+      setTenderName(t.name);
       setVerdicts([]);
+      setRunId(null);
+      setLetter(null);
+      setComparison(null);
+      setOpenPage(null);
       await refreshDocs(t.id);
     });
 
@@ -213,7 +219,12 @@ export default function Home() {
           <input name="name" placeholder="Tender name" required />
           <button className="primary">New tender</button>
         </form>
-        {tenderId && <span className="muted">Tender #{tenderId}</span>}
+        {tenderId && (
+          <span className="current-tender">
+            <span className="muted">Current tender</span> <strong>{tenderName}</strong>{" "}
+            <span className="muted">#{tenderId}</span>
+          </span>
+        )}
       </div>
 
       {tenderId && (
