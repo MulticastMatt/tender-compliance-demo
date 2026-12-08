@@ -2,6 +2,8 @@
 
 import { Fragment, useState } from "react";
 
+import AskTender from "./AskTender";
+
 // Local dev: NEXT_PUBLIC_API_URL=http://localhost:8000. In AWS the load balancer serves the
 // API at /api on the same origin, so the default needs no configuration.
 const API = process.env.NEXT_PUBLIC_API_URL ?? "/api";
@@ -200,7 +202,9 @@ export default function Home() {
     <>
     <header className="topbar">
       <span className="wordmark"><span className="dot" />Tender compliance</span>
-      <span className="muted">Demo app, synthetic documents</span>
+      <a className="topbar-link" href="https://github.com/MulticastMatt/tender-compliance-demo" target="_blank" rel="noopener noreferrer">
+        Matt Roberts Demonstration
+      </a>
     </header>
     <main>
       <span className="pill">Spec compliance review</span>
@@ -479,6 +483,8 @@ export default function Home() {
               )}
             </>
           )}
+
+          {docs.length > 0 && <AskTender key={tenderId} api={API} tenderId={tenderId} />}
         </>
       )}
     </main>

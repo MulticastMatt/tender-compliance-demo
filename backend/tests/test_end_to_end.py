@@ -191,3 +191,49 @@ def test_bid_comparison_two_vendors(tmp_path, monkeypatch):
     assert letter_b["vendor"] == "Borealis Flow" and "**To:** Borealis Flow" in letter_b["markdown"]
     assert letter_default["offer"] == "OF-12"
     assert {v["offer"] for v in letter_b["vendors"]} == {"OF-12", "OF-15"}
+
+
+def test_ask_the_tender_walks_the_graph(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    evals = _load_eval_module()
+    with TestClient(app) as client:
+        bid = evals.run(client, "bid")
+        changed = client.post(
+            f"/tenders/{bid['tender_id']}/ask",
+            json={"question": "What changed between rev A and rev B, and does it affect the offer?"},
+        ).json()
+        sample = evals.run(client, "sample")
+        missing = client.post(
+            f"/tenders/{sample['tender_id']}/ask",
+            json={"question": "Which clauses depend on documents we don't have?"},
+        ).json()
+        assert client.post(f"/tenders/{bid['tender_id']}/ask", json={"question": " "}).status_code == 400
+        assert client.post("/tenders/999999/ask", json={"question": "x"}).status_code == 404
+
+    # Code found the clause that changed between spec revisions...
+    assert any("PS-200 rev A → rev B: clause 3.1 changed" in f for f in changed["facts"])
+    by_id = {n["id"]: n for n in changed["graph"]["nodes"]}
+    rels = {
+        (by_id[e["src"]].get("clause_ref"), e["rel"], by_id[e["dst"]].get("document"))
+        for e in changed["graph"]["edges"]
+    }
+    # ...followed it from rev A to rev B, and from rev B to both vendors' offers via the last run.
+    assert ("3.1", "REVISED_AS", "PS-200") in rels
+    assert ("3.1", "CHECKED", "OF-12") in rels and ("3.1", "CHECKED", "OF-15") in rels
+    # Citations are only ever passage numbers that exist.
+    assert all(1 <= n <= len(changed["passages"]) for n in changed["cited"])
+    assert changed["steps"] and changed["answer"]
+
+    assert any("DS-22" in f for f in missing["facts"])
+    assert any(n["kind"] == "missing" and n["document"] == "DS-22" for n in missing["graph"]["nodes"])
+
+
+def test_citations_are_enforced_in_code():
+    from app.ask import _citations
+
+    assert _citations("Delivery tightened [2] and Acme fails [9]. See [x].", [2, 3, 9], 5) == [2]
+    assert _citations("No citations here.", [1], 5) == []

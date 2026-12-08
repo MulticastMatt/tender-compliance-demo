@@ -96,6 +96,17 @@ npx cdk destroy          # tear it all down when you're done
 
 The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task per service. Running all day, it should cost a few dollars a day plus Bedrock tokens. Destroy it between sessions. The demo has **no authentication**: don't upload real customer documents to it.
 
+## Ask the tender (GraphRAG)
+
+`POST /tenders/{id}/ask` answers a question from the package by walking the document graph:
+
+1. **Search:** hybrid search (pgvector + full text, fused with RRF) finds seed passages in the current revisions.
+2. **Walk:** code follows edges one hop from each seed: the same clause in other revisions where its wording differs (`SUPERSEDES`), the document a passage cites or a "missing" node if it isn't in the package (`REFERENCES`), and, from the latest run, the offer passage each spec clause was judged against with its verdict (`CHECKED`).
+3. **Facts:** code computes what similarity can't: clause-by-clause differences between revisions, and clauses that cite documents the package lacks.
+4. **Answer:** Claude answers only from the numbered passages and facts, citing `[n]`. Code keeps only citations that exist; an answer with none becomes "not found".
+
+The UI shows the answer with clickable citations, the computed facts, the steps taken, the subgraph that was walked (revisions, references and compliance checks as colored edges), and the cited page. Try "What changed between rev A and rev B, and does it affect the offer?" on the bid package: the path runs PS-200 rev A clause 3.1 → rev B → each vendor's delivery clause, with the verdicts.
+
 ## Bid comparison
 
 Upload up to two vendors' offers (each offer document number is one vendor; give the vendor name on upload, and later revisions inherit it). A run judges every requirement against each vendor's current offer revision. `GET /runs/{id}/comparison` returns each clause's verdict per vendor and a score per vendor (compliant 1, partial ½, otherwise 0, per clause, after reviewer corrections), all computed in code. The UI shows vendor cards, the leader, and a side-by-side table that highlights clauses where the vendors differ. Clarification letters are drafted per vendor (`?offer=OF-15`). The `bid` eval package (`--package bid`) adds a second vendor, OF-15, to the hard package.

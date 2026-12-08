@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import graph
+from .ask import ask
 from .clarify import build_letter
 from .compare import compare_bids
 from .config import settings
@@ -50,6 +51,10 @@ api = APIRouter()
 
 class NewTender(BaseModel):
     name: str
+
+
+class Question(BaseModel):
+    question: str
 
 
 class Correction(BaseModel):
@@ -164,6 +169,22 @@ def bid_comparison(run_id: int):
     with connect() as conn:
         _require_run(conn, run_id)
         return compare_bids(conn, run_id)
+
+
+@api.post("/tenders/{tender_id}/ask")
+def ask_the_tender(tender_id: int, body: Question):
+    """Answer a question from the tender's documents by walking the document graph."""
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(400, "Ask a question")
+    with connect() as conn:
+        if not conn.execute("SELECT 1 FROM tenders WHERE id=%s", (tender_id,)).fetchone():
+            raise HTTPException(404, "No such tender")
+        try:
+            return ask(conn, tender_id, question[:500])
+        except Exception as exc:
+            log.exception("ask failed for tender %s", tender_id)
+            raise HTTPException(502, f"Ask failed: {type(exc).__name__}: {exc}") from exc
 
 
 @api.get("/chunks/{chunk_id}/page.png")
