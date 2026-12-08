@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from contextlib import asynccontextmanager
@@ -18,6 +19,8 @@ from .db import connect
 from .models import Status
 from .pipeline import ingest_document, run_compliance
 from .render import local_copy, render_highlight
+
+log = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -103,8 +106,14 @@ async def upload_document(
 
 @api.post("/tenders/{tender_id}/runs")
 def start_run(tender_id: int):
-    with connect() as conn:
-        return {"run_id": run_compliance(conn, tender_id)}
+    # Return failures as JSON from inside the route so CORS headers are kept and the UI shows
+    # the real error instead of the browser's opaque "Failed to fetch".
+    try:
+        with connect() as conn:
+            return {"run_id": run_compliance(conn, tender_id)}
+    except Exception as exc:
+        log.exception("run failed for tender %s", tender_id)
+        raise HTTPException(502, f"Run failed: {type(exc).__name__}: {exc}") from exc
 
 
 @api.get("/runs/{run_id}/verdicts")

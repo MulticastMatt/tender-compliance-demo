@@ -12,6 +12,7 @@ from . import graph
 from .agents import check_requirement, extract_requirements
 from .config import settings
 from .embeddings import embed
+from .models import ComplianceJudgment
 from .parsing import parse_pdf
 from .retrieval import hybrid_search
 
@@ -93,6 +94,21 @@ def ensure_requirements(conn, tender_id: int, spec_id: int) -> int:
     return len(pairs)
 
 
+def _safe_check(job) -> ComplianceJudgment:
+    """One failed model call (timeout, throttling) makes that requirement unresolved, not the run."""
+    _, req, evidence, ghosts = job
+    try:
+        return check_requirement(req, evidence, ghosts)
+    except Exception as exc:
+        log.warning("check failed for clause %s: %s", req.get("clause_ref"), exc)
+        return ComplianceJudgment(
+            status="unresolved",
+            offered_value=None,
+            evidence_id=None,
+            rationale=f"Model call failed ({type(exc).__name__}); re-run to retry.",
+        )
+
+
 def run_compliance(conn, tender_id: int) -> int:
     """Check every requirement of the current spec(s) against every current offer."""
     model = settings.claude_model if settings.llm_provider != "fake" else "fake"
@@ -117,7 +133,7 @@ def run_compliance(conn, tender_id: int) -> int:
             jobs.append((offer_id, req, evidence, ghosts))
     log.info("run %s: checking %d requirement(s)", run_id, len(jobs))
     with ThreadPoolExecutor(max_workers=settings.llm_concurrency) as pool:
-        judgments = list(pool.map(lambda job: check_requirement(job[1], job[2], job[3]), jobs))
+        judgments = list(pool.map(_safe_check, jobs))
     for (offer_id, req, _, _), j in zip(jobs, judgments, strict=True):
         conn.execute(
             "INSERT INTO verdicts (run_id, requirement_id, offer_document_id, status, "
