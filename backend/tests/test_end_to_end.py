@@ -105,3 +105,44 @@ def test_clause_roll_up_takes_most_severe():
     assert evals.roll_up(verdicts)["2.5"][0]["status"] == "non_compliant"
     golden = [{"clause_ref": "2.5", "expected": ["non_compliant", "partial"]}]
     assert evals.score(verdicts, golden)["accuracy"] == 1.0
+
+
+def test_clarification_letter_from_hard_package(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    evals = _load_eval_module()
+    with TestClient(app) as client:
+        result = evals.run(client, "hard")
+        run_id = result["run_id"]
+        flagged = {v["clause_ref"] for v in result["verdicts"] if v["status"] != "compliant"}
+        # A reviewer overrules one verdict; the letter must follow the reviewer.
+        v21 = next(v for v in result["verdicts"] if v["clause_ref"] == "2.1")
+        client.post(f"/verdicts/{v21['id']}/corrections", json={"corrected_status": "partial"})
+        letter = client.post(f"/runs/{run_id}/clarifications").json()
+        assert client.post("/runs/999999/clarifications").status_code == 404
+
+    clauses = [i["clause_ref"] for i in letter["items"]]
+    assert set(clauses) == flagged | {"2.1"}
+    assert [i["key"] for i in letter["items"]] == [f"TQ-{n:02d}" for n in range(1, len(clauses) + 1)]
+    assert clauses == sorted(clauses, key=lambda c: [int(p) for p in c.split(".")])
+    for item in letter["items"]:
+        assert item["question"] and item["spec_ref"].startswith("PS-200 rev B")
+    assert "# Technical clarifications" in letter["markdown"]
+    assert "TQ-01" in letter["markdown"]
+
+
+def test_letter_lists_missing_documents_as_internal(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    evals = _load_eval_module()
+    with TestClient(app) as client:
+        result = evals.run(client, "sample")
+        letter = client.post(f"/runs/{result['run_id']}/clarifications").json()
+    assert letter["missing_documents"] == {"DS-22": ["2.5"]}
+    assert "Internal, remove before sending" in letter["markdown"]

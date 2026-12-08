@@ -28,6 +28,13 @@ type Verdict = {
   corrected_status: Status | null;
 };
 
+type Letter = {
+  tender: string;
+  items: { key: string; clause_ref: string; status: Status; question: string }[];
+  missing_documents: Record<string, string[]>;
+  markdown: string;
+};
+
 type Doc = { id: number; role: string; doc_number: string; revision: string; filename: string; current: boolean };
 type Ref = { cited: string; kind: string; resolved: boolean; citations: number; cited_from: string };
 
@@ -52,6 +59,10 @@ export default function Home() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openPage, setOpenPage] = useState<number | null>(null); // verdict id showing its page
+  const [runId, setRunId] = useState<number | null>(null);
+  const [letter, setLetter] = useState<Letter | null>(null);
+  const [letterText, setLetterText] = useState("");
+  const [copied, setCopied] = useState(false);
 
   async function guard(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -93,9 +104,34 @@ export default function Home() {
     guard("Checking compliance", async () => {
       if (!tenderId) return;
       const { run_id } = await api<{ run_id: number }>(`/tenders/${tenderId}/runs`, { method: "POST" });
+      setRunId(run_id);
+      setLetter(null);
       setVerdicts(await api<Verdict[]>(`/runs/${run_id}/verdicts`));
       await refreshDocs(tenderId);
     });
+
+  const draftLetter = () =>
+    guard("Drafting clarification letter", async () => {
+      if (!runId) return;
+      const l = await api<Letter>(`/runs/${runId}/clarifications`, { method: "POST" });
+      setLetter(l);
+      setLetterText(l.markdown);
+      setCopied(false);
+    });
+
+  const copyLetter = async () => {
+    await navigator.clipboard.writeText(letterText);
+    setCopied(true);
+  };
+
+  const downloadLetter = () => {
+    const url = URL.createObjectURL(new Blob([letterText], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `clarifications-${(letter?.tender || "tender").replace(/\W+/g, "-").toLowerCase()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const correct = (v: Verdict, status: Status) =>
     guard("Saving correction", async () => {
@@ -262,6 +298,42 @@ export default function Home() {
                 })}
               </tbody>
             </table>
+          )}
+
+          {verdicts.length > 0 && (
+            <>
+              <h2>Clarification letter</h2>
+              <div className="row">
+                <button className="primary" onClick={draftLetter} disabled={!!busy}>
+                  {letter ? "Redraft from current review" : "Draft clarification letter"}
+                </button>
+                <span className="muted">
+                  One question per non-compliant, partial or unresolved clause. Your corrections count.
+                </span>
+              </div>
+              {letter && (
+                <div className="card letter">
+                  <div className="row letter-head">
+                    <span className="pill">{letter.items.length} questions</span>
+                    {Object.keys(letter.missing_documents).length > 0 && (
+                      <span className="muted">
+                        Missing documents are listed in an internal note at the end. Remove it before sending.
+                      </span>
+                    )}
+                    <span className="spacer" />
+                    <button onClick={copyLetter}>{copied ? "Copied" : "Copy"}</button>
+                    <button onClick={downloadLetter}>Download .md</button>
+                  </div>
+                  <textarea
+                    value={letterText}
+                    onChange={(e) => setLetterText(e.target.value)}
+                    spellCheck
+                    aria-label="Clarification letter draft"
+                  />
+                  <div className="muted">Draft only. Review and edit before you send it to the supplier.</div>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

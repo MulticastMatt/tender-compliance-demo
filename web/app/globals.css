@@ -130,3 +130,13 @@ button.link:hover { background: none; text-decoration: underline; }
 }
 @media (max-width: 900px) { .pages { grid-template-columns: 1fr; } }
 .error { color: var(--error); }
+
+.letter { margin-top: 14px; display: grid; gap: 12px; }
+.letter-head { gap: 12px; }
+.spacer { flex: 1; }
+.letter textarea {
+  width: 100%; min-height: 520px; resize: vertical; padding: 16px; border-radius: 12px;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--border-bright);
+}
+.letter textarea:focus { outline: none; border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }

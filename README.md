@@ -96,6 +96,10 @@ npx cdk destroy          # tear it all down when you're done
 
 The stack has no NAT gateway, a `t4g.micro` Postgres, and one small Fargate task per service. Running all day, it should cost a few dollars a day plus Bedrock tokens. Destroy it between sessions. The demo has **no authentication**: don't upload real customer documents to it.
 
+## Clarification letter
+
+After a run, **Draft clarification letter** (`POST /runs/{id}/clarifications`) turns every non-compliant, partial or unresolved clause into a numbered technical question (TQ) for the supplier. Reviewer corrections count. Code picks the clauses, numbers them, and attaches the spec and offer references; Claude only words each question, with a template fallback. Documents missing from the package go in an internal note at the end, since the client, not the supplier, has to supply them. The draft is editable, copyable and downloadable as Markdown; nothing is sent from the app.
+
 ## Demo
 
 `scripts/demo.sh` starts the API (Claude on Bedrock) and the UI together and opens the browser. `LLM_PROVIDER=fake scripts/demo.sh` runs offline.

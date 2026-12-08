@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import graph
+from .clarify import build_letter
 from .config import settings
 from .db import connect
 from .models import Status
@@ -135,6 +136,16 @@ def get_verdicts(run_id: int):
             "WHERE v.run_id=%s ORDER BY r.id",
             (run_id,),
         ).fetchall()
+
+
+@api.post("/runs/{run_id}/clarifications")
+def draft_clarifications(run_id: int):
+    """Draft a clarification letter for the supplier from this run's flagged verdicts.
+    Reviewer corrections count. The letter is returned for a human to edit and send."""
+    with connect() as conn:
+        if not conn.execute("SELECT 1 FROM runs WHERE id=%s", (run_id,)).fetchone():
+            raise HTTPException(404, "No such run")
+        return build_letter(conn, run_id)
 
 
 @api.get("/chunks/{chunk_id}/page.png")
