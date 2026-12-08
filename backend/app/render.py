@@ -12,8 +12,8 @@ import pdfplumber
 
 from .config import settings
 
-HIGHLIGHT_FILL = (255, 196, 0, 70)
-HIGHLIGHT_STROKE = (230, 120, 0)
+HIGHLIGHT_FILL = (227, 255, 48, 110)  # lime accent
+HIGHLIGHT_STROKE = (100, 55, 221)  # purple
 PAD = 4  # points of breathing room around the box
 
 

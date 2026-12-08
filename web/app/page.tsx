@@ -106,9 +106,19 @@ export default function Home() {
   const missing = refs.filter((r) => !r.resolved && r.kind === "document");
 
   return (
+    <>
+    <header className="topbar">
+      <span className="wordmark"><span className="dot" />Tender compliance</span>
+      <span className="muted">Demo app, synthetic documents</span>
+    </header>
     <main>
-      <h1>Tender compliance check</h1>
-      <p className="muted">
+      <span className="pill">Spec compliance review</span>
+      <h1>
+        Every requirement checked.
+        <br />
+        <span className="accent">Every answer cited.</span>
+      </h1>
+      <p className="lede">
         Upload a client specification and a supplier offer. Each requirement is checked against the current
         revision of the offer, and every judgment cites the page it came from.
       </p>
@@ -163,7 +173,7 @@ export default function Home() {
           <div className="row">
             <button className="primary" onClick={runCheck} disabled={!!busy}>Run compliance check</button>
             {busy && <span className="muted">{busy}...</span>}
-            {error && <span style={{ color: "#9b1c1c" }}>{error}</span>}
+            {error && <span className="error">{error}</span>}
           </div>
 
           {verdicts.length > 0 && (
@@ -236,5 +246,6 @@ export default function Home() {
         </>
       )}
     </main>
+    </>
   );
 }
