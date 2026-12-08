@@ -11,7 +11,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "pgvector>=0.3",
   "pdfplumber>=0.11",
-  "boto3>=1.35",
+  "boto3[crt]>=1.35",  # crt enables the `aws login` credential provider
   "anthropic[bedrock]>=0.70",
 ]
 
