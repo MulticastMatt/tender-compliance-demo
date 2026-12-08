@@ -17,6 +17,7 @@ import re
 
 from .config import settings
 from .models import ComplianceJudgment, ExtractedRequirement, RequirementList
+from .units import unit_facts
 
 EXTRACT_SYSTEM = """You extract requirements from industrial specifications.
 Return only requirements that a supplier's offer could comply with or not: statements using
@@ -29,8 +30,10 @@ from a supplier's offer. Judge only from the evidence given.
 - partial: the evidence meets part of it, or meets it with a stated deviation.
 - non_compliant: the evidence clearly contradicts it.
 - unresolved: the evidence does not establish an answer. Prefer this over guessing.
-Set evidence_id to the id of the passage you relied on. Do not convert units or do arithmetic:
-quote values as written."""
+Set evidence_id to the id of the passage you relied on.
+Do not convert units or do arithmetic yourself. When code supplies unit facts, rely on them: they
+are exact. You still decide which quantity in the evidence answers the requirement (for example
+design pressure, not test pressure). Quote offered_value as written in the evidence."""
 
 _VALUE_RE = re.compile(
     r"((?:class|pn|schedule|sch)\s*\d+|\d+(?:[.,]\d+)?\s*(?:bar[g]?|psi[g]?|mm|in|kw|hp|rpm|"
@@ -85,8 +88,9 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
             evidence_id=None,
             rationale="No passage in the current offer addresses this.",
         )
+    facts = unit_facts(requirement["text"], evidence)
     if settings.llm_provider == "fake":
-        judgment = _fake_check(requirement, evidence)
+        judgment = _fake_check(requirement, evidence, facts)
     else:
         from .llm import structured
 
@@ -100,6 +104,10 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
                 "\nNote: this requirement cites documents that are not in the tender package: "
                 + ", ".join(ghost_refs)
                 + ". If the answer depends on them, say unresolved."
+            )
+        if facts:
+            note += "\nUnit facts computed by code from the evidence:\n" + "\n".join(
+                f"- [id={eid}] {fact}" for eid, fact in facts
             )
         user = (
             f"Requirement (clause {requirement.get('clause_ref') or 'n/a'}):\n"
@@ -115,6 +123,10 @@ def check_requirement(requirement: dict, evidence: list[dict], ghost_refs: list[
             evidence_id=None,
             rationale="Model gave a judgment without a valid citation.",
         )
+    # Show the reviewer the computed facts behind the cited passage, so the maths is auditable.
+    cited_facts = [f for eid, f in facts if eid == judgment.evidence_id]
+    if cited_facts and settings.llm_provider != "fake":
+        judgment.rationale = f"{judgment.rationale} [Computed: {' '.join(cited_facts)}]"
     return judgment
 
 
@@ -122,8 +134,21 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", s.lower())
 
 
-def _fake_check(requirement: dict, evidence: list[dict]) -> ComplianceJudgment:
+def _fake_check(
+    requirement: dict, evidence: list[dict], facts: list[tuple[int, str]] | None = None
+) -> ComplianceJudgment:
     value = requirement.get("required_value")
+    # A bounded requirement ("at least", "not exceed") is decided by the code-computed fact
+    # from the best-ranked passage that has one.
+    for eid, fact in facts or []:
+        if "at least" in fact or "at most" in fact:
+            ok = "does NOT meet" not in fact
+            return ComplianceJudgment(
+                status="compliant" if ok else "non_compliant",
+                offered_value=fact.split(" = ")[0].split(";")[0],
+                evidence_id=eid,
+                rationale=f"Computed: {fact}",
+            )
     if value:
         for e in evidence:
             if _norm(value) in _norm(e["text"]):

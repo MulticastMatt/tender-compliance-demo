@@ -121,7 +121,9 @@ There are two synthetic packages. `python evals/run_evals.py --package sample|ha
 
 Scoring is per clause. When the model splits a clause into several requirements, the clause takes the most severe verdict (non-compliant > partial > unresolved > compliant), the way a reviewer reads it.
 
-The offline fake model scores 4/6 on sample and 1/8 on hard. It even marks 2.5 compliant by matching "400 V" in the deviation table's *Specified* column, which is exactly the kind of mistake the hard set is meant to catch.
+Units and numeric bounds are computed in code (`backend/app/units.py`), not by the model: the checker gets facts like "250 psig = 17.24 bar g; meets at least 16 bar g" and only decides which quantity answers the requirement. The cited fact is appended to the verdict rationale so a reviewer can audit the maths.
+
+The offline fake model scores 4/6 on sample and 3/8 on hard (1/8 before the units step). It even marks 2.5 compliant by matching "400 V" in the deviation table's *Specified* column, which is exactly the kind of mistake the hard set is meant to catch.
 
 The runner reports:
 
