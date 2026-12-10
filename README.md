@@ -4,6 +4,12 @@ A small, end-to-end system that checks a supplier's offer against a client speci
 
 It is deliberately one thin slice, so every layer is visible: parsing, hybrid retrieval, a document graph, two narrow agents, human review and evals.
 
+## Architecture on AWS
+
+![AWS architecture](docs/architecture.png)
+
+One CDK stack in `infra/lib/stack.ts`. The SVG source is `docs/architecture.svg`, drawn by `docs/make_architecture.py`.
+
 ## How it works
 
 ```
