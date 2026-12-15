@@ -22,7 +22,7 @@ It is deliberately one thin slice, so every layer is visible: parsing, hybrid re
 
 ![Ask the tender: answer, computed facts and the graph path](docs/screenshots/ask-the-tender.png)
 
-The screenshots come from `scripts/screenshots.py`, which drives the UI through the bid package (PS-200 with OF-12 and OF-15). These were taken with the offline stand-in model (`LLM_PROVIDER=fake`), which leaves many clauses unresolved; with Claude on Bedrock, the hard package scored 8 of 8.
+The screenshots come from `scripts/screenshots.py`, which drives the UI through the bid package (PS-200 with OF-12 and OF-15). They were taken with Claude Opus 5.5 on Bedrock.
 
 ## Architecture on AWS
 
