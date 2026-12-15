@@ -53,12 +53,12 @@ const NODE_GAP = 14;
 const HEAD_H = 46;
 
 function edgeColor(e: GEdge): string {
-  if (e.rel === "REVISED_AS") return "#8b6ce7";
+  if (e.rel === "REVISED_AS") return "#7cb3fa";
   if (e.rel === "REFERENCES") return e.label === "not in package" ? "#f04438" : "#989da8";
   if (e.label.startsWith("compliant")) return "#12b76a";
   if (e.label.startsWith("non")) return "#f04438";
   if (e.label.startsWith("partial")) return "#f79009";
-  return "#8b6ce7";
+  return "#7cb3fa";
 }
 
 function columnKey(n: GNode): string {
@@ -128,7 +128,7 @@ function GraphView({
     <div className="graph-wrap">
       <svg viewBox={`-8 -8 ${width + 16} ${height + 16}`} width={width + 16} role="img" aria-label="Graph path">
         <defs>
-          {["#8b6ce7", "#f04438", "#989da8", "#12b76a", "#f79009"].map((c) => (
+          {["#7cb3fa", "#f04438", "#989da8", "#12b76a", "#f79009"].map((c) => (
             <marker key={c} id={`arrow-${c.slice(1)}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill={c} />
             </marker>
@@ -221,7 +221,7 @@ function GraphView({
         })}
       </svg>
       <div className="g-legend muted">
-        <span><i style={{ background: "#8b6ce7" }} /> revised as</span>
+        <span><i style={{ background: "#7cb3fa" }} /> revised as</span>
         <span><i style={{ background: "#12b76a" }} /> checked: compliant</span>
         <span><i style={{ background: "#f79009" }} /> partial</span>
         <span><i style={{ background: "#f04438" }} /> non-compliant / missing</span>

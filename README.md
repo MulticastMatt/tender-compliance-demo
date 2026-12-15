@@ -174,3 +174,7 @@ CI (`.github/workflows/ci.yml`) runs lint, the full test suite against pgvector,
 - Per-tenant isolation, authentication (Cognito) and an audit log of every reviewer action.
 - An LLM-as-judge eval on rationale quality, and a larger golden set per industry.
 - Bill-of-materials extraction from drawings with a vision model.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
