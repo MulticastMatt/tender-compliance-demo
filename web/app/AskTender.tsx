@@ -226,7 +226,7 @@ function GraphView({
         <span><i style={{ background: "#f79009" }} /> partial</span>
         <span><i style={{ background: "#f04438" }} /> non-compliant / missing</span>
         <span><i style={{ background: "#989da8" }} /> cites</span>
-        <span>Lime outline: cited in the answer. Click a box to see its page.</span>
+        <span>Teal outline: cited in the answer. Click a box to see its page.</span>
       </div>
     </div>
   );

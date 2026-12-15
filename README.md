@@ -4,6 +4,26 @@ A small, end-to-end system that checks a supplier's offer against a client speci
 
 It is deliberately one thin slice, so every layer is visible: parsing, hybrid retrieval, a document graph, two narrow agents, human review and evals.
 
+## What it does
+
+**Bid comparison.** Two vendors' offers are judged clause by clause against the current spec revision. Scores are computed in code, and rows where the vendors differ are highlighted.
+
+![Bid comparison of two vendors, clause by clause](docs/screenshots/bid-comparison.png)
+
+**Every verdict is cited.** Open a verdict to see the spec clause and the offer evidence side by side, highlighted on the rendered pages. Unit conversions and bounds ("250 psig = 17.24 bar g; meets at least 16 bar g") are computed in code, not by the model.
+
+![A verdict with the requirement and the evidence highlighted on their pages](docs/screenshots/verdict-evidence.png)
+
+**Clarification letter.** Non-compliant, partial and unresolved clauses become numbered technical questions for each supplier, ready to edit and send.
+
+![Clarification letter drafted from the flagged clauses](docs/screenshots/clarification-letter.png)
+
+**Ask the tender (GraphRAG).** Questions are answered from a document graph: hybrid search finds seed passages, code follows revision, reference and compliance-check edges, and the answer cites only passages it was given. The path it walked is drawn.
+
+![Ask the tender: answer, computed facts and the graph path](docs/screenshots/ask-the-tender.png)
+
+The screenshots come from `scripts/screenshots.py`, which drives the UI through the bid package (PS-200 with OF-12 and OF-15). These were taken with the offline stand-in model (`LLM_PROVIDER=fake`), which leaves many clauses unresolved; with Claude on Bedrock, the hard package scored 8 of 8.
+
 ## Architecture on AWS
 
 ![AWS architecture](docs/architecture.png)

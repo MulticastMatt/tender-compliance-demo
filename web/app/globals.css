@@ -163,6 +163,7 @@ table.compare tr.differs td:first-child { box-shadow: inset 3px 0 0 var(--accent
 }
 .chip:hover { color: var(--text); background: #3b82f633; }
 .ask-result { display: grid; gap: 16px; margin-top: 14px; }
+.ask-result > * { min-width: 0; }
 .small { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 .answer-text { font-size: 16px; line-height: 1.65; margin: 8px 0 4px; white-space: pre-wrap; }
 button.cite {
