@@ -13,8 +13,8 @@ import pdfplumber
 from .config import settings
 from .parsing import PDFIUM_LOCK
 
-HIGHLIGHT_FILL = (227, 255, 48, 110)  # lime accent
-HIGHLIGHT_STROKE = (100, 55, 221)  # purple
+HIGHLIGHT_FILL = (45, 212, 191, 90)  # teal accent
+HIGHLIGHT_STROKE = (37, 99, 235)  # blue
 PAD = 4  # points of breathing room around the box
 
 
